@@ -66,6 +66,12 @@ export class CoursesService {
             url_trikaweb: data.url_trikaweb,
             url_image: uploadResult.url,
             teacher: { connect: { teacher_id: docenteId } },
+            ...(data.category_ids &&
+              data.category_ids.length > 0 && {
+                categories: {
+                  connect: data.category_ids.map((catId) => ({ category_id: catId })),
+                },
+              }),
           },
         });
       });
@@ -136,6 +142,11 @@ export class CoursesService {
             ...(newUpload && {
               url_image: newUpload.url,
             }),
+            ...(data.category_ids !== undefined && {
+              categories: {
+                set: data.category_ids.map((catId) => ({ category_id: catId })),
+              },
+            }),
           },
         });
         if (newUpload && cursoExistente.url_image) {
@@ -198,6 +209,9 @@ export class CoursesService {
         teacher_id: true,
         teacher: {
           select: { teacher_id: true, name: true, last_name: true },
+        },
+        categories: {
+          select: { category_id: true, name: true },
         },
       },
     });
@@ -282,6 +296,9 @@ export class CoursesService {
         },
         teacher: {
           select: { teacher_id: true, name: true, last_name: true },
+        },
+        categories: {
+          select: { category_id: true, name: true },
         },
       },
     });
