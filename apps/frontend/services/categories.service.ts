@@ -7,14 +7,12 @@ import {
 } from '@/interfaces/category.interface';
 import { throwApiError } from '@/lib/api-errors';
 
-const baseUrl = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001';
-
 /**
  * Obtener categorías públicas (para estudiantes o selectores)
  */
 export async function getPublicCategories(): Promise<Category[]> {
   try {
-    const response = await fetch(`${baseUrl}/categories`);
+    const response = await apiFetch('categories', { target: 'public' });
     if (!response.ok) {
       throw new Error('Error al obtener categorías');
     }

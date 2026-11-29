@@ -30,10 +30,7 @@ describe('CategoriesService', () => {
     };
 
     const module: TestingModule = await Test.createTestingModule({
-      providers: [
-        CategoriesService,
-        { provide: PrismaService, useValue: prisma },
-      ],
+      providers: [CategoriesService, { provide: PrismaService, useValue: prisma }],
     }).compile();
 
     service = module.get<CategoriesService>(CategoriesService);
@@ -46,8 +43,18 @@ describe('CategoriesService', () => {
   describe('findAllPublic', () => {
     it('returns all categories ordered by name asc', async () => {
       const mockCategories = [
-        { category_id: 1, name: 'Ciencias', description: 'Desc 1', creation_date: new Date() },
-        { category_id: 2, name: 'Matemáticas', description: 'Desc 2', creation_date: new Date() },
+        {
+          category_id: 1,
+          name: 'Ciencias',
+          description: 'Desc 1',
+          creation_date: new Date(),
+        },
+        {
+          category_id: 2,
+          name: 'Matemáticas',
+          description: 'Desc 2',
+          creation_date: new Date(),
+        },
       ];
       prisma.category.findMany.mockResolvedValue(mockCategories);
 
@@ -159,9 +166,9 @@ describe('CategoriesService', () => {
       });
       prisma.category.create.mockRejectedValue(error);
 
-      await expect(service.create({ name: 'Matemáticas', description: 'Desc' })).rejects.toThrow(
-        ConflictException,
-      );
+      await expect(
+        service.create({ name: 'Matemáticas', description: 'Desc' }),
+      ).rejects.toThrow(ConflictException);
     });
 
     it('rethrows unexpected errors', async () => {
@@ -175,7 +182,12 @@ describe('CategoriesService', () => {
 
   describe('remove', () => {
     it('deletes category successfully', async () => {
-      const deleted = { category_id: 1, name: 'Ciencias', description: 'Desc', creation_date: new Date() };
+      const deleted = {
+        category_id: 1,
+        name: 'Ciencias',
+        description: 'Desc',
+        creation_date: new Date(),
+      };
       prisma.category.delete.mockResolvedValue(deleted);
 
       const result = await service.remove(1);

@@ -66,11 +66,12 @@ export class CoursesService {
             url_trikaweb: data.url_trikaweb,
             url_image: uploadResult.url,
             teacher: { connect: { teacher_id: docenteId } },
-            ...(data.category_ids && data.category_ids.length > 0 && {
-              categories: {
-                connect: data.category_ids.map((catId) => ({ category_id: catId })),
-              },
-            }),
+            ...(data.category_ids &&
+              data.category_ids.length > 0 && {
+                categories: {
+                  connect: data.category_ids.map((catId) => ({ category_id: catId })),
+                },
+              }),
           },
         });
       });

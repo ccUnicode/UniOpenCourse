@@ -67,9 +67,13 @@ export class CreateCourseDto {
     if (Array.isArray(value)) return value.map(Number);
     if (typeof value === 'string') {
       try {
-        const parsed = JSON.parse(value);
-        if (Array.isArray(parsed)) return parsed.map(Number);
-      } catch {}
+        const parsed: unknown = JSON.parse(value);
+        if (Array.isArray(parsed)) {
+          return parsed.map((v: unknown) => Number(v));
+        }
+      } catch {
+        // Fallback a parseo manual por comas
+      }
       return value
         .split(',')
         .map((v) => Number(v.trim()))

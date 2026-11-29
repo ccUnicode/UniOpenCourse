@@ -33,9 +33,7 @@ export class AdminCategoriesController {
     @Query('q') q?: string,
   ) {
     const pageNum = page ? Math.max(1, parseInt(page, 10) || 1) : 1;
-    const limitNum = limit
-      ? Math.min(50, Math.max(1, parseInt(limit, 10) || 10))
-      : 10;
+    const limitNum = limit ? Math.min(50, Math.max(1, parseInt(limit, 10) || 10)) : 10;
     return this.categoriesService.findAllAdmin(pageNum, limitNum, q);
   }
 
@@ -50,10 +48,7 @@ export class AdminCategoriesController {
   }
 
   @Patch(':id')
-  update(
-    @Param('id', ParseIntPipe) id: number,
-    @Body() dto: UpdateCategoryDto,
-  ) {
+  update(@Param('id', ParseIntPipe) id: number, @Body() dto: UpdateCategoryDto) {
     return this.categoriesService.updateAdmin(id, dto);
   }
 
