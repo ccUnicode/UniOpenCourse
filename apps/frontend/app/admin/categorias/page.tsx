@@ -10,7 +10,7 @@ import {
   getAdminCategories,
   deleteCategory,
 } from '@/services/categories.service';
-import { formatAdminDate } from '@/services/general.service';
+import { formatAdminDate } from '@/utils/admin-date';
 import CreateCategoryModal from '@/components/categories/create-category-modal';
 
 export default function AdminCategoriasPage() {
