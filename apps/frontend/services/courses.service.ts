@@ -74,3 +74,28 @@ export async function registerCourseVisit(courseId: string) {
   });
   return response;
 }
+
+export async function getAdminCoursesList(
+  search: string = '',
+): Promise<
+  {
+    course_id: number;
+    name: string;
+    course_code: string;
+    description: string;
+    url_image?: string;
+  }[]
+> {
+  try {
+    const params = new URLSearchParams();
+    if (search.trim()) params.append('q', search.trim());
+    params.append('limit', '100');
+    const response = await apiFetch(`admin/courses?${params.toString()}`);
+    if (!response.ok) return [];
+    const json = await response.json();
+    return json.data || [];
+  } catch (error) {
+    console.error('Error fetching admin courses list:', error);
+    return [];
+  }
+}
