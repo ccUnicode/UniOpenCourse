@@ -1,13 +1,15 @@
 'use client';
 
+import { getSession } from '@/services/auth.service';
+
 import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { BookOpen } from 'lucide-react';
 import CourseCard from '@/components/courses/course-card';
 import { Course } from '@/interfaces/course.interface';
-import { getUserDisplayName } from '@/lib/auth-cookies';
-import { apiFetch } from '@/lib/api-client';
+import { getUserDisplayName } from '@/lib/user-session';
+import { getStudentDashboard } from '@/services/courses.service';
 import LogoutButton from '@/components/logout-button';
 
 export default function Dashboard() {
@@ -19,7 +21,7 @@ export default function Dashboard() {
 
   useEffect(() => {
     const loadDashboardData = async () => {
-      const sessionRes = await fetch('/api/auth/session', { credentials: 'include' });
+      const sessionRes = await getSession();
       const session = await sessionRes.json();
       console.log(session);
 
@@ -36,7 +38,7 @@ export default function Dashboard() {
       setUserName(getUserDisplayName());
 
       try {
-        const response = await apiFetch('courses/dashboard');
+        const response = await getStudentDashboard();
 
         if (!response.ok) {
           throw new Error('Error al obtener datos');
@@ -116,7 +118,6 @@ export default function Dashboard() {
               Bienvenido a tu panel de control académico de UniOpenCourseWare.
             </p>
           </div>
-          <LogoutButton message="Cerrar Sesión" />
         </div>
 
         {/* Sección de Cursos */}
@@ -124,7 +125,7 @@ export default function Dashboard() {
           <div className="flex items-center justify-between">
             <h2 className="text-xl font-bold text-white flex items-center gap-2">
               <BookOpen className="w-5 h-5 text-[#157347]" />
-              Mis Cursos Matriculados
+              Cursos visitados recientemente
             </h2>
             <Link
               href="/cursos"

@@ -18,7 +18,9 @@ async function main() {
   const adminUsername = process.env.SEED_ADMIN_USERNAME || 'admin';
 
   if (!adminEmail || !adminPassword) {
-    throw new Error('SEED_ADMIN_EMAIL y SEED_ADMIN_PASSWORD son requeridos para crear el admin inicial');
+    throw new Error(
+      'SEED_ADMIN_EMAIL y SEED_ADMIN_PASSWORD son requeridos para crear el admin inicial',
+    );
   }
 
   const adminRole = await prisma.role.upsert({
@@ -48,8 +50,23 @@ async function main() {
         last_name: 'System',
         password: hashedPassword,
         role_id: adminRole.role_id,
+        email_verified: true,
+        email_verified_at: new Date(),
       },
     });
+  } else if (
+    existingAdmin.role_id === adminRole.role_id &&
+    !existingAdmin.email_verified
+  ) {
+    await prisma.user.update({
+      where: { email: adminEmail },
+      data: {
+        email_verified: true,
+        email_verified_at: new Date(),
+      },
+    });
+  } else if (existingAdmin.role_id !== adminRole.role_id) {
+    throw new Error(`El usuario con email ${adminEmail} existe pero no tiene rol ADMIN.`);
   }
 }
 
@@ -59,6 +76,7 @@ main()
   })
   .catch((e) => {
     console.error(e);
+    process.exitCode = 1;
   })
   .finally(async () => {
     await prisma.$disconnect();

@@ -12,6 +12,7 @@ import { AuthModule } from './auth/auth.module';
 import { MaterialsModule } from './materials/materials.module';
 import { GlobalSearcherModule } from './global-searcher/global-searcher.module';
 import { CategoriesModule } from './categories/categories.module';
+import { StorageModule } from './storage/storage.module';
 
 @Module({
   imports: [
@@ -38,6 +39,7 @@ import { CategoriesModule } from './categories/categories.module';
       ],
     }),
     PrismaModule,
+    StorageModule,
     CoursesModule,
     ClassesModule,
     MaterialsModule,
