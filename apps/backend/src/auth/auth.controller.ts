@@ -6,6 +6,8 @@ import {
   UseGuards,
   Req,
   Res,
+  UsePipes,
+  ValidationPipe,
 } from '@nestjs/common';
 import { Throttle, ThrottlerGuard } from '@nestjs/throttler';
 import { AuthService } from './auth.service';
@@ -19,6 +21,7 @@ import { ConfigService } from '@nestjs/config';
 import type { Request, Response } from 'express';
 
 @Controller('auth')
+@UsePipes(new ValidationPipe({ whitelist: true }))
 export class AuthController {
   constructor(
     private readonly authService: AuthService,
@@ -43,7 +46,14 @@ export class AuthController {
     return this.authService.resendVerificationEmail(dto.email);
   }
   @Post('logout')
-  logout() {
+  logout(@Res({ passthrough: true }) res: Response) {
+    const isProduction = process.env.NODE_ENV === 'production';
+    res.clearCookie('access_token', {
+      httpOnly: true,
+      secure: isProduction,
+      sameSite: 'lax',
+      path: '/',
+    });
     return this.authService.logout();
   }
   @Post('admin/login')
@@ -52,18 +62,18 @@ export class AuthController {
   }
 
   /**
-   * Inicia el flujo de autenticación federada con Google OAuth 2.0.
-   * Redirige al navegador del usuario a la pantalla de consentimiento de Google.
+   * Starts federated authentication with Google OAuth 2.0.
+   * Redirects the user's browser to Google's consent screen.
    */
   @Get('google')
   @UseGuards(GoogleAuthGuard)
   googleAuth() {
-    // Manejado por GoogleAuthGuard
+    // Handled by GoogleAuthGuard
   }
 
   /**
-   * Callback de retorno de Google OAuth 2.0.
-   * Valida o registra al usuario en base de datos, establece la cookie de sesión y redirige al frontend.
+   * Google OAuth 2.0 callback handler.
+   * Validates or registers the user, sets the session cookie, and redirects to the frontend.
    */
   @Get('google/callback')
   @UseGuards(GoogleAuthGuard)
