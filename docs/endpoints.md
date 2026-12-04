@@ -559,6 +559,53 @@ Material de tipo referencia creado.
 
 - RF-18.2
 
+## PATCH /admin/materials/:id
+
+### Descripción
+
+Actualiza parcialmente los metadatos de un material existente o reemplaza su archivo físico en el almacenamiento (Cloudflare R2 o disco local).
+
+### Autenticación
+
+Requerida.
+
+### Roles permitidos
+
+Administrador.
+
+### Parámetros de ruta
+
+| Parámetro | Tipo   | Requerido | Descripción      |
+| --------- | ------ | --------- | ---------------- |
+| id        | number | Sí        | ID del material. |
+
+### Body (`application/json` o `multipart/form-data`)
+
+Debe enviarse al menos un campo o archivo compatible con el `material_type` original del registro:
+
+| Campo             | Tipo   | Requerido | Descripción                                                              |
+| ----------------- | ------ | --------- | ------------------------------------------------------------------------ |
+| filename          | string | No        | Nuevo nombre descriptivo del material (máx. 150 caracteres).             |
+| url_link          | string | No        | Nuevo enlace HTTPS externo (máx. 500 caracteres, solo tipo `link`).      |
+| written_reference | string | No        | Nuevo texto de referencia (máx. 1000 caracteres, solo tipo `reference`). |
+| file              | binary | No        | Nuevo archivo binario PDF, PNG o JPEG hasta 5MB (solo tipo `file`).      |
+
+### Respuesta 200
+
+Material actualizado.
+
+### Errores
+
+| Código | Caso                                                                                        |
+| ------ | ------------------------------------------------------------------------------------------- |
+| 400    | ID no numérico, body vacío, campos incompatibles con `material_type` o archivo no permitido |
+| 404    | Material no encontrado (NotFoundException)                                                  |
+| 409    | El material cambió o fue eliminado concurrentemente durante el reemplazo del archivo        |
+
+### Requerimientos relacionados
+
+- RF-18.3
+
 ## DELETE /admin/materials/:id
 
 ### Descripción
