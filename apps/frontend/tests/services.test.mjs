@@ -256,3 +256,104 @@ test('getStorageImageUrl normalizes R2, relative /storage/ and legacy image path
     'http://localhost:3001/storage/legacy-cover.png',
   );
 });
+
+test('updateMaterial uses JSON for metadata updates and FormData when replacing a file', async () => {
+  const state = createModules({
+    respond: () => Response.json({ material_id: 12, filename: 'Actualizado' }),
+  });
+  const materials = state.load('services/materials.service');
+
+  await materials.updateMaterial(12, {
+    filename: 'Guía corregida',
+    url_link: 'https://uniopencourse.test/guia',
+  });
+
+  const jsonCall = state.calls[0];
+  assert.equal(jsonCall.url, '/api/proxy/admin/materials/12');
+  assert.equal(jsonCall.options.method, 'PATCH');
+  assert.equal(jsonCall.options.headers.get('Content-Type'), 'application/json');
+  assert.deepEqual(JSON.parse(jsonCall.options.body), {
+    filename: 'Guía corregida',
+    url_link: 'https://uniopencourse.test/guia',
+  });
+
+  const replacement = new Blob(['nuevo pdf'], { type: 'application/pdf' });
+  await materials.updateMaterial(12, {
+    filename: 'Separata v2',
+    file: replacement,
+  });
+
+  const multipartCall = state.calls[1];
+  assert.equal(multipartCall.url, '/api/proxy/admin/materials/12');
+  assert.equal(multipartCall.options.method, 'PATCH');
+  assert(multipartCall.options.body instanceof FormData);
+  assert.equal(multipartCall.options.body.get('filename'), 'Separata v2');
+  assert.equal(await multipartCall.options.body.get('file').text(), 'nuevo pdf');
+  assert.equal(multipartCall.options.headers.has('Content-Type'), false);
+
+  const failing = createModules({
+    respond: () =>
+      Response.json(
+        { message: 'El material cambió o fue eliminado durante la edición.' },
+        { status: 409 },
+      ),
+  });
+  await assert.rejects(
+    failing.load('services/materials.service').updateMaterial(12, { filename: 'X' }),
+    /cambió o fue eliminado/,
+  );
+});
+
+test('YouTube thumbnail and stored material filename helpers stay pure and safe', () => {
+  const state = createModules();
+  const { getYoutubeThumbnailUrl } = state.load('utils/video-url');
+  const { getStoredFileLabel, mapApiMaterial } = state.load('utils/material-format');
+  const before = state.calls.length;
+
+  assert.equal(
+    getYoutubeThumbnailUrl('https://www.youtube.com/watch?v=dQw4w9WgXcQ'),
+    'https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg',
+  );
+  assert.equal(
+    getYoutubeThumbnailUrl('https://m.youtube.com/watch?feature=share&v=abcdefghijk'),
+    'https://i.ytimg.com/vi/abcdefghijk/hqdefault.jpg',
+  );
+  assert.equal(
+    getYoutubeThumbnailUrl('https://youtu.be/1234567890_?t=30'),
+    'https://i.ytimg.com/vi/1234567890_/hqdefault.jpg',
+  );
+  assert.equal(
+    getYoutubeThumbnailUrl('https://www.youtube.com/embed/ZXCVBNM1234'),
+    'https://i.ytimg.com/vi/ZXCVBNM1234/hqdefault.jpg',
+  );
+  assert.equal(
+    getYoutubeThumbnailUrl('https://evil.example.test/watch?v=dQw4w9WgXcQ'),
+    '',
+  );
+  assert.equal(getYoutubeThumbnailUrl('https://youtu.be/short'), '');
+  assert.equal(getYoutubeThumbnailUrl(''), '');
+
+  assert.equal(
+    getStoredFileLabel(
+      'https://storage.example.test/materials/Guia%20Laboratorio-123.pdf',
+      'Guía',
+    ),
+    'Guia Laboratorio-123.pdf',
+  );
+  assert.equal(
+    getStoredFileLabel('/storage/materials/tarea-1.pdf', 'Tarea'),
+    'tarea-1.pdf',
+  );
+  assert.equal(getStoredFileLabel(undefined, 'Separata Base'), 'Separata Base');
+
+  const mapped = mapApiMaterial({
+    material_id: 9,
+    class_id: 4,
+    material_type: 'file',
+    filename: 'Separata 9',
+    file_path: 'https://storage.example.test/materials/separata-9.pdf',
+    material_creation_date: '2026-12-04T00:00:00.000Z',
+  });
+  assert.equal(mapped.filePath, 'https://storage.example.test/materials/separata-9.pdf');
+  assert.equal(state.calls.length, before);
+});

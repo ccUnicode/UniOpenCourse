@@ -669,23 +669,6 @@ export default function AdminClassPage() {
                             </td>
                             <td className="px-5 py-4 text-right">
                               <div className="flex items-center justify-end gap-1">
-                                {m.type !== 'reference' &&
-                                  (m.type === 'file' || m.url) && (
-                                    <a
-                                      href={
-                                        m.type === 'file'
-                                          ? getMaterialDownloadUrl(m.id)
-                                          : m.url
-                                      }
-                                      target="_blank"
-                                      rel="noopener noreferrer"
-                                      aria-label="Abrir material"
-                                      title="Abrir material"
-                                      className="inline-flex h-8 w-8 items-center justify-center rounded-md text-white/35 hover:bg-white/5 hover:text-[#13A47D] transition-colors"
-                                    >
-                                      <ExternalLink className="w-4 h-4" />
-                                    </a>
-                                  )}
                                 <button
                                   onClick={() => setEditingMaterial(m)}
                                   type="button"

@@ -65,14 +65,14 @@ El proyecto sigue una arquitectura modular y separada por responsabilidades:
 
 ### Administración
 
-| Ruta                                        | Vista                                                                                                                                 |
-| :------------------------------------------ | :------------------------------------------------------------------------------------------------------------------------------------ |
-| `/admin/login`                              | Inicio de sesión de administrador                                                                                                     |
-| `/admin/cursos/[courseId]`                  | Panel administrativo. Formulario de edición de detalles de un curso (gestiona imagen, datos básicos y campo opcional `url_trikaweb`). |
-| `/admin/cursos`                             | Listado/gestión de cursos                                                                                                             |
-| `/admin/cursos/[courseId]/clases/[classId]` | Edición de clase                                                                                                                      |
-| `/admin/clases`                             | Gestión de clases                                                                                                                     |
-| `/admin/materiales`                         | Gestión de materiales                                                                                                                 |
+| Ruta                                        | Vista                                                                                                                                   |
+| :------------------------------------------ | :-------------------------------------------------------------------------------------------------------------------------------------- |
+| `/admin/login`                              | Inicio de sesión de administrador                                                                                                       |
+| `/admin/cursos/[courseId]`                  | Panel administrativo. Formulario de edición de un curso con previsualización de portada, datos básicos y campo opcional `url_trikaweb`. |
+| `/admin/cursos`                             | Listado/gestión de cursos                                                                                                               |
+| `/admin/cursos/[courseId]/clases/[classId]` | Edición de clase con previsualización de miniatura de YouTube y gestión/edición de sus materiales                                       |
+| `/admin/clases`                             | Gestión de clases                                                                                                                       |
+| `/admin/materiales`                         | Gestión global de materiales (búsqueda, creación, edición mediante `EditMaterialModal` y eliminación)                                   |
 
 El acceso a `/admin/*` (excepto `/admin/login`) está protegido por `middleware.ts`.
 
@@ -163,11 +163,12 @@ Todas las llamadas hacia el backend deben abstraerse en funciones dentro de la c
 - `courses.service.ts`: cursos públicos, carrusel, evaluaciones, visitas,
   dashboard y operaciones de administración de cursos.
 - `classes.service.ts`: consultas de clases, listado por curso y operaciones
-  administrativas de clases. La conversión de enlaces de YouTube está en
-  `utils/video-url.ts`.
+  administrativas de clases. La conversión de enlaces y miniaturas de YouTube está
+  en `utils/video-url.ts`.
 - `materials.service.ts`: materiales de una clase y operaciones administrativas
-  para archivos, enlaces y referencias. Estas consultas ya no están en el
-  servicio de clases ni dentro de las páginas.
+  (creación, edición/reemplazo `PATCH` y eliminación) para archivos, enlaces y
+  referencias. Estas consultas ya no están en el servicio de clases ni dentro de
+  las páginas.
 - `search.service.ts`: búsqueda global. Sus etiquetas de presentación están en
   `utils/search-format.ts`.
 - `general.service.ts`: paginación HTTP compartida de los selectores del admin.
