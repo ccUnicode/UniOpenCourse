@@ -1,3 +1,41 @@
+const YOUTUBE_ID_PATTERN = /^[\w-]{11}$/;
+
+export function extractYoutubeVideoId(youtubeUrl: string): string {
+  const trimmed = youtubeUrl?.trim();
+  if (!trimmed) {
+    return '';
+  }
+
+  try {
+    const url = new URL(trimmed);
+    const hostname = url.hostname.toLowerCase();
+
+    if (hostname === 'youtu.be') {
+      const candidate = url.pathname.slice(1).split('/')[0] || '';
+      return YOUTUBE_ID_PATTERN.test(candidate) ? candidate : '';
+    }
+
+    const isYoutubeDomain =
+      hostname === 'youtube.com' ||
+      hostname === 'www.youtube.com' ||
+      hostname === 'm.youtube.com';
+
+    if (isYoutubeDomain && url.pathname === '/watch') {
+      const candidate = url.searchParams.get('v') || '';
+      return YOUTUBE_ID_PATTERN.test(candidate) ? candidate : '';
+    }
+
+    if (isYoutubeDomain && url.pathname.startsWith('/embed/')) {
+      const candidate = url.pathname.slice('/embed/'.length).split('/')[0] || '';
+      return YOUTUBE_ID_PATTERN.test(candidate) ? candidate : '';
+    }
+
+    return '';
+  } catch {
+    return '';
+  }
+}
+
 export function getEmbedUrl(youtubeUrl: string) {
   if (!youtubeUrl) {
     return '';
@@ -23,4 +61,10 @@ export function getEmbedUrl(youtubeUrl: string) {
   } catch {
     return '';
   }
+}
+
+/** Builds the standard 16:9 YouTube thumbnail URL from a watch, share, or embed link. */
+export function getYoutubeThumbnailUrl(youtubeUrl?: string | null): string {
+  const videoId = extractYoutubeVideoId(youtubeUrl || '');
+  return videoId ? `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg` : '';
 }
