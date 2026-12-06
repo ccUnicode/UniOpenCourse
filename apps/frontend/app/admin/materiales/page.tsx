@@ -13,9 +13,18 @@ import { groupClassesByCourse } from '@/utils/course-options';
 import { getMaterialDownloadUrl } from '@/utils/material-format';
 
 import React, { useState, useEffect, useMemo } from 'react';
-import { Search, Plus, FileText, Link as LinkIcon, BookOpen, Trash2 } from 'lucide-react';
+import {
+  Search,
+  Plus,
+  FileText,
+  Link as LinkIcon,
+  BookOpen,
+  SquarePen,
+  Trash2,
+} from 'lucide-react';
 import { AdminSidebar } from '@/components/admin/AdminSidebar';
 import { AdminCourseClassSelect } from '@/components/admin/AdminEllipsisSelect';
+import { EditMaterialModal } from '@/components/admin/EditMaterialModal';
 import {
   MATERIAL_LIMITS,
   isAllowedMaterialFile,
@@ -47,6 +56,7 @@ export default function AdminMaterialsPage() {
   // Modals state
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
   const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false);
+  const [materialToEdit, setMaterialToEdit] = useState<Material | null>(null);
   const [materialToDelete, setMaterialToDelete] = useState<Material | null>(null);
   const [materialType, setMaterialType] = useState<MaterialType>('file');
 
@@ -306,7 +316,7 @@ export default function AdminMaterialsPage() {
                     <col className="w-[22%]" />
                     <col />
                     <col className="w-32" />
-                    <col className="w-24" />
+                    <col className="w-28" />
                   </colgroup>
                   <thead>
                     <tr className="bg-[#151A17] border-b border-[#2B332F]">
@@ -404,10 +414,20 @@ export default function AdminMaterialsPage() {
                         <td className="px-5 py-4 text-right">
                           <div className="flex items-center justify-end gap-1">
                             <button
+                              type="button"
+                              onClick={() => setMaterialToEdit(material)}
+                              aria-label="Editar material"
+                              title="Editar material"
+                              className="inline-flex h-8 w-8 items-center justify-center rounded-md text-white/35 hover:bg-white/5 hover:text-white transition-colors duration-200 cursor-pointer"
+                            >
+                              <SquarePen className="w-4 h-4" />
+                            </button>
+                            <button
+                              type="button"
                               onClick={() => confirmDelete(material)}
                               aria-label="Eliminar material"
                               title="Eliminar material"
-                              className="inline-flex h-8 w-8 items-center justify-center rounded-md text-white/35 hover:bg-white/5 hover:text-red-400 transition-colors duration-200"
+                              className="inline-flex h-8 w-8 items-center justify-center rounded-md text-white/35 hover:bg-white/5 hover:text-red-400 transition-colors duration-200 cursor-pointer"
                             >
                               <Trash2 className="w-4 h-4" />
                             </button>
@@ -689,6 +709,31 @@ export default function AdminMaterialsPage() {
           </div>
         </div>
       )}
+
+      {/* Modal Editar Material */}
+      <EditMaterialModal
+        material={
+          materialToEdit
+            ? {
+                id: materialToEdit.material_id,
+                name: materialToEdit.filename,
+                type: materialToEdit.material_type,
+                url: materialToEdit.url_link,
+                reference: materialToEdit.written_reference,
+                filePath: materialToEdit.file_path,
+              }
+            : null
+        }
+        onClose={() => setMaterialToEdit(null)}
+        onSaved={(updated) => {
+          setMaterials((prev) =>
+            prev.map((m) =>
+              m.material_id === updated.material_id ? { ...m, ...updated } : m,
+            ),
+          );
+          void loadMaterials();
+        }}
+      />
 
       {/* Modal Eliminar Material */}
       {isDeleteModalOpen && materialToDelete && (

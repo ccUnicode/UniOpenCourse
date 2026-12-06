@@ -19,6 +19,7 @@ import Link from 'next/link';
 import {
   Search,
   ExternalLink,
+  SquarePen,
   Trash2,
   FolderOpen,
   FileText,
@@ -28,6 +29,7 @@ import {
   ArrowLeft,
 } from 'lucide-react';
 import { AdminSidebar } from '@/components/admin/AdminSidebar';
+import { EditMaterialModal } from '@/components/admin/EditMaterialModal';
 import { useParams } from 'next/navigation';
 import {
   CLASS_LIMITS,
@@ -228,7 +230,6 @@ export default function AdminClassPage() {
   }, []);
 
   const openCreateModal = () => {
-    setEditingMaterial(null);
     setFormData({ name: '', type: '', url: '', reference: '', file: null });
     setFormErrors({});
     setIsFormModalOpen(true);
@@ -275,10 +276,10 @@ export default function AdminClassPage() {
     } else if (formData.type === 'reference') {
       if (!formData.reference.trim()) errors.reference = 'La referencia es obligatoria';
     } else if (formData.type === 'file') {
-      if (!formData.file && !editingMaterial) errors.file = 'Debes subir un archivo';
-      else if (formData.file && !isAllowedMaterialFile(formData.file)) {
+      if (!formData.file) errors.file = 'Debes subir un archivo';
+      else if (!isAllowedMaterialFile(formData.file)) {
         errors.file = 'Tipo de archivo no permitido. Solo se aceptan PDFs, PNGs y JPEGs.';
-      } else if (formData.file && formData.file.size > MATERIAL_LIMITS.fileSizeBytes) {
+      } else if (formData.file.size > MATERIAL_LIMITS.fileSizeBytes) {
         errors.file = 'El archivo no puede superar 5 MB.';
       }
     }
@@ -288,37 +289,28 @@ export default function AdminClassPage() {
 
     setIsSubmitting(true);
     try {
-      if (editingMaterial) {
-        // Material editing is not supported by the backend API yet
-        setFormErrors({
-          name: 'La edición de materiales no está disponible aún. Elimina el material y créalo de nuevo.',
-        });
-        setIsSubmitting(false);
-        return;
-      } else {
-        let created;
-        if (formData.type === 'link') {
-          created = await createLinkMaterialApi(
-            parseInt(classId),
-            trimmedName,
-            formData.url.trim(),
-          );
-        } else if (formData.type === 'reference') {
-          created = await createReferenceMaterialApi(
-            parseInt(classId),
-            trimmedName,
-            formData.reference.trim(),
-          );
-        } else if (formData.type === 'file' && formData.file) {
-          created = await createFileMaterialApi(
-            parseInt(classId),
-            trimmedName,
-            formData.file,
-          );
-        }
-        if (created) {
-          setMaterials([...materials, mapApiMaterial(created)]);
-        }
+      let created;
+      if (formData.type === 'link') {
+        created = await createLinkMaterialApi(
+          parseInt(classId),
+          trimmedName,
+          formData.url.trim(),
+        );
+      } else if (formData.type === 'reference') {
+        created = await createReferenceMaterialApi(
+          parseInt(classId),
+          trimmedName,
+          formData.reference.trim(),
+        );
+      } else if (formData.type === 'file' && formData.file) {
+        created = await createFileMaterialApi(
+          parseInt(classId),
+          trimmedName,
+          formData.file,
+        );
+      }
+      if (created) {
+        setMaterials([...materials, mapApiMaterial(created)]);
       }
       setIsFormModalOpen(false);
     } catch (e) {
@@ -638,11 +630,20 @@ export default function AdminClassPage() {
                                     </a>
                                   )}
                                 <button
+                                  onClick={() => setEditingMaterial(m)}
+                                  type="button"
+                                  aria-label="Editar material"
+                                  title="Editar material"
+                                  className="inline-flex h-8 w-8 items-center justify-center rounded-md text-white/35 hover:bg-white/5 hover:text-white transition-colors cursor-pointer"
+                                >
+                                  <SquarePen className="w-4 h-4" />
+                                </button>
+                                <button
                                   onClick={() => confirmDelete(m)}
                                   type="button"
                                   aria-label="Eliminar material"
                                   title="Eliminar material"
-                                  className="inline-flex h-8 w-8 items-center justify-center rounded-md text-white/35 hover:bg-red-500/10 hover:text-red-400 transition-colors"
+                                  className="inline-flex h-8 w-8 items-center justify-center rounded-md text-white/35 hover:bg-red-500/10 hover:text-red-400 transition-colors cursor-pointer"
                                 >
                                   <Trash2 className="w-4 h-4" />
                                 </button>
@@ -706,8 +707,20 @@ export default function AdminClassPage() {
                           )}
                           <div className="flex items-center gap-1">
                             <button
+                              type="button"
+                              onClick={() => setEditingMaterial(m)}
+                              aria-label="Editar material"
+                              title="Editar material"
+                              className="p-2 text-white/35 hover:text-white transition-colors"
+                            >
+                              <SquarePen className="w-4 h-4" />
+                            </button>
+                            <button
+                              type="button"
                               onClick={() => confirmDelete(m)}
-                              className="p-2 text-white/35 hover:text-red-400"
+                              aria-label="Eliminar material"
+                              title="Eliminar material"
+                              className="p-2 text-white/35 hover:text-red-400 transition-colors"
                             >
                               <Trash2 className="w-4 h-4" />
                             </button>
@@ -727,9 +740,7 @@ export default function AdminClassPage() {
       {isFormModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 backdrop-blur-sm px-4">
           <div className="w-full max-w-xl rounded-2xl border border-[#2B332F] bg-[#1A201D] p-6 shadow-2xl max-h-[90vh] overflow-y-auto">
-            <h2 className="text-xl font-bold text-white">
-              {editingMaterial ? 'Editar material' : 'Agregar material'}
-            </h2>
+            <h2 className="text-xl font-bold text-white">Agregar material</h2>
             <p className="mt-1 text-sm text-white/50">
               Registra un recurso externo para esta clase.
             </p>
@@ -847,7 +858,7 @@ export default function AdminClassPage() {
                 </div>
               )}
 
-              {formData.type === 'file' && !editingMaterial && (
+              {formData.type === 'file' && (
                 <div>
                   <span className="mb-1.5 block text-sm font-normal text-white/85">
                     Archivo (PDF, PNG, JPG)
@@ -894,17 +905,25 @@ export default function AdminClassPage() {
                   disabled={isSubmitting}
                   className="w-full sm:w-auto rounded-[10px] bg-[#157347] px-5 py-2.5 text-sm font-semibold text-white hover:bg-[#1A8A56] focus:ring-2 focus:ring-[#1A8A56]/40 transition-colors disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
                 >
-                  {isSubmitting
-                    ? 'Guardando...'
-                    : editingMaterial
-                      ? 'Guardar cambios'
-                      : 'Agregar material'}
+                  {isSubmitting ? 'Guardando...' : 'Agregar material'}
                 </button>
               </div>
             </form>
           </div>
         </div>
       )}
+
+      {/* Modal Editar Material */}
+      <EditMaterialModal
+        material={editingMaterial}
+        onClose={() => setEditingMaterial(null)}
+        onSaved={(updated) => {
+          const mapped = mapApiMaterial(updated);
+          setMaterials((prev) =>
+            prev.map((item) => (item.id === mapped.id ? mapped : item)),
+          );
+        }}
+      />
 
       {/* Modal Eliminar Material */}
       {isDeleteModalOpen && materialToDelete && (
