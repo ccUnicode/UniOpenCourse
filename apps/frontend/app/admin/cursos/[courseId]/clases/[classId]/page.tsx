@@ -13,8 +13,10 @@ import {
   getMaterialDownloadUrl,
   mapApiMaterial,
 } from '@/utils/material-format';
+import { getYoutubeThumbnailUrl } from '@/utils/video-url';
 
 import React, { useState, useMemo, useEffect } from 'react';
+import Image from 'next/image';
 import Link from 'next/link';
 import {
   Search,
@@ -27,6 +29,7 @@ import {
   BookOpen,
   Plus,
   ArrowLeft,
+  VideoOff,
 } from 'lucide-react';
 import { AdminSidebar } from '@/components/admin/AdminSidebar';
 import { EditMaterialModal } from '@/components/admin/EditMaterialModal';
@@ -95,6 +98,7 @@ export default function AdminClassPage() {
     url_youtube: '',
   });
   const [classFormErrors, setClassFormErrors] = useState<Record<string, string>>({});
+  const [failedThumbnailSrc, setFailedThumbnailSrc] = useState<string | null>(null);
 
   // Materials state
   const [materials, setMaterials] = useState<ClassMaterial[]>([]);
@@ -332,6 +336,10 @@ export default function AdminClassPage() {
     );
   }
 
+  const youtubeThumbnailUrl = getYoutubeThumbnailUrl(classFormData.url_youtube);
+  const hasThumbnailError =
+    Boolean(youtubeThumbnailUrl) && failedThumbnailSrc === youtubeThumbnailUrl;
+
   return (
     <div className="min-h-screen bg-background-secondary text-white font-sans">
       <div className="flex flex-1">
@@ -398,8 +406,8 @@ export default function AdminClassPage() {
               <h2 className="text-lg font-bold text-white mb-6">
                 Información de la clase
               </h2>
-              <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-                <div className="space-y-4">
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+                <div className="lg:col-span-7 space-y-4">
                   <div>
                     <label className="mb-1.5 block text-sm font-normal text-white/85">
                       Título
@@ -443,28 +451,77 @@ export default function AdminClassPage() {
                       </p>
                     )}
                   </div>
-                </div>
-                <div>
-                  <label className="mb-1.5 block text-sm font-normal text-white/85">
-                    Descripción
-                  </label>
-                  <textarea
-                    maxLength={CLASS_LIMITS.description}
-                    value={classFormData.description}
-                    onChange={(e) =>
-                      setClassFormData({ ...classFormData, description: e.target.value })
-                    }
-                    rows={5}
-                    className="w-full rounded-[10px] border border-[#2B332F] bg-[#131716] p-4 text-sm text-white outline-none focus:border-[#157347] focus:ring-2 focus:ring-[#157347]/20 resize-none"
-                  />
-                  <p className="mt-1 text-right text-xs text-white/40">
-                    {classFormData.description.length}/{CLASS_LIMITS.description}
-                  </p>
-                  {classFormErrors.description && (
-                    <p className="mt-1 text-xs text-red-400">
-                      {classFormErrors.description}
+                  <div>
+                    <label className="mb-1.5 block text-sm font-normal text-white/85">
+                      Descripción
+                    </label>
+                    <textarea
+                      maxLength={CLASS_LIMITS.description}
+                      value={classFormData.description}
+                      onChange={(e) =>
+                        setClassFormData({
+                          ...classFormData,
+                          description: e.target.value,
+                        })
+                      }
+                      rows={4}
+                      className="w-full rounded-[10px] border border-[#2B332F] bg-[#131716] p-4 text-sm text-white outline-none focus:border-[#157347] focus:ring-2 focus:ring-[#157347]/20 resize-none"
+                    />
+                    <p className="mt-1 text-right text-xs text-white/40">
+                      {classFormData.description.length}/{CLASS_LIMITS.description}
                     </p>
-                  )}
+                    {classFormErrors.description && (
+                      <p className="mt-1 text-xs text-red-400">
+                        {classFormErrors.description}
+                      </p>
+                    )}
+                  </div>
+                </div>
+
+                <div className="lg:col-span-5 flex flex-col">
+                  <span className="mb-1.5 block text-sm font-normal text-white/85">
+                    Vista previa del video
+                  </span>
+                  <div className="relative aspect-video w-full overflow-hidden rounded-xl border border-[#2B332F] bg-[#131716]">
+                    {youtubeThumbnailUrl && !hasThumbnailError ? (
+                      <>
+                        <Image
+                          src={youtubeThumbnailUrl}
+                          alt={classFormData.title || 'Miniatura del video de YouTube'}
+                          fill
+                          unoptimized
+                          className="object-cover"
+                          onError={() => setFailedThumbnailSrc(youtubeThumbnailUrl)}
+                        />
+                        <span className="absolute top-2.5 left-2.5 rounded-full bg-black/65 px-2.5 py-0.5 text-[11px] font-medium text-white/85 backdrop-blur-sm">
+                          Miniatura YouTube
+                        </span>
+                      </>
+                    ) : (
+                      <div className="flex h-full w-full flex-col items-center justify-center gap-2 px-6 text-center text-white/40">
+                        <VideoOff className="h-8 w-8 text-white/25" />
+                        <span className="text-xs leading-relaxed">
+                          {hasThumbnailError
+                            ? 'No se pudo cargar la miniatura de este video.'
+                            : classFormData.url_youtube.trim()
+                              ? 'Ingresa un enlace válido de YouTube para previsualizar la miniatura.'
+                              : 'Esta clase no tiene un enlace de YouTube configurado.'}
+                        </span>
+                      </div>
+                    )}
+                  </div>
+                  {youtubeThumbnailUrl &&
+                    isHttpsUrl(classFormData.url_youtube.trim()) && (
+                      <a
+                        href={classFormData.url_youtube.trim()}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="mt-2 inline-flex items-center gap-1.5 self-start text-xs font-medium text-[#13A47D] hover:underline"
+                      >
+                        Ver video en YouTube
+                        <ExternalLink className="h-3.5 w-3.5" />
+                      </a>
+                    )}
                 </div>
               </div>
             </section>

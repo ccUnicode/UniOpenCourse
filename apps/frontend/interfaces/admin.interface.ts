@@ -7,6 +7,7 @@ export interface CourseOption {
 }
 
 export interface AdminCourse extends CreateCourse {
+  url_image?: string;
   teacher_last_name?: string;
 }
 

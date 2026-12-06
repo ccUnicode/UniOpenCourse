@@ -7,11 +7,13 @@ import {
   deleteClass,
 } from '@/services/classes.service';
 import { formatAdminDate } from '@/utils/admin-date';
+import { getStorageImageUrl } from '@/utils/image-url';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
+import Image from 'next/image';
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
-import { SquarePen, Trash2, Plus, BookOpen, ArrowLeft } from 'lucide-react';
+import { SquarePen, Trash2, Plus, BookOpen, ArrowLeft, ImageOff } from 'lucide-react';
 import { AdminSidebar } from '@/components/admin/AdminSidebar';
 import {
   CLASS_LIMITS,
@@ -58,6 +60,29 @@ export default function AdminCourseDetailPage() {
     teacher_last_name: '',
     file: null as File | null,
   });
+  const [selectedCoverPreview, setSelectedCoverPreview] = useState<string | null>(null);
+  const [failedCoverSrc, setFailedCoverSrc] = useState<string | null>(null);
+  const coverObjectUrlRef = useRef<string | null>(null);
+  const coverInputRef = useRef<HTMLInputElement>(null);
+
+  const updateSelectedCover = (nextFile: File | null) => {
+    if (coverObjectUrlRef.current) {
+      URL.revokeObjectURL(coverObjectUrlRef.current);
+      coverObjectUrlRef.current = null;
+    }
+    const nextPreview = nextFile ? URL.createObjectURL(nextFile) : null;
+    coverObjectUrlRef.current = nextPreview;
+    setSelectedCoverPreview(nextPreview);
+    setCourseFormData((prev) => ({ ...prev, file: nextFile }));
+  };
+
+  useEffect(() => {
+    return () => {
+      if (coverObjectUrlRef.current) {
+        URL.revokeObjectURL(coverObjectUrlRef.current);
+      }
+    };
+  }, []);
 
   // Delete modal
   const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false);
@@ -126,6 +151,10 @@ export default function AdminCourseDetailPage() {
         file: courseFormData.file,
       } as Parameters<typeof updateCourse>[1]);
       setCourseInfo(updated);
+      updateSelectedCover(null);
+      if (coverInputRef.current) {
+        coverInputRef.current.value = '';
+      }
       setSaveSuccess('Datos guardados exitosamente');
       setTimeout(() => setSaveSuccess(''), 3000);
     } catch (error) {
@@ -200,6 +229,10 @@ export default function AdminCourseDetailPage() {
       </div>
     );
   }
+
+  const activeCoverUrl =
+    selectedCoverPreview || getStorageImageUrl(courseInfo?.url_image);
+  const hasCoverError = Boolean(activeCoverUrl) && failedCoverSrc === activeCoverUrl;
 
   return (
     <div className="min-h-screen bg-background-secondary text-white font-sans">
@@ -351,31 +384,6 @@ export default function AdminCourseDetailPage() {
                     className="h-11 w-full rounded-[10px] border border-[#2B332F] bg-[#131716] px-4 text-sm text-white outline-none focus:border-[#157347] focus:ring-2 focus:ring-[#157347]/20"
                   />
                 </div>
-                <div>
-                  <label
-                    htmlFor="file"
-                    className="mb-1.5 block text-sm font-normal text-white/85"
-                  >
-                    Imagen del curso
-                  </label>
-
-                  <input
-                    type="file"
-                    accept="image/jpeg,image/png"
-                    id="file"
-                    onChange={(e) =>
-                      setCourseFormData({
-                        ...courseFormData,
-                        file: e.target.files?.[0] ?? null,
-                      })
-                    }
-                    className="h-11 w-full bg-[#131716] py-1 px-4 cursor-pointer text-sm text-white outline-none rounded-lg border border-[#2B332F]"
-                  />
-
-                  <p className="mt-1 text-xs text-white/40">
-                    Deja vacío para conservar la imagen actual.
-                  </p>
-                </div>
                 <div className="md:col-span-2">
                   <label className="mb-1.5 block text-sm font-normal text-white/85">
                     Descripción
@@ -395,6 +403,83 @@ export default function AdminCourseDetailPage() {
                   <p className="mt-1 text-right text-xs text-white/40">
                     {courseFormData.description.length}/{COURSE_LIMITS.description}
                   </p>
+                </div>
+
+                <div className="md:col-span-2">
+                  <label
+                    htmlFor="file"
+                    className="mb-2 block text-sm font-normal text-white/85"
+                  >
+                    Portada del curso
+                  </label>
+                  <div className="flex flex-col sm:flex-row sm:items-start gap-5 rounded-xl border border-[#2B332F] bg-[#131716]/70 p-4">
+                    <div className="relative aspect-video w-full sm:w-72 shrink-0 overflow-hidden rounded-lg border border-[#2B332F] bg-[#131716]">
+                      {activeCoverUrl && !hasCoverError ? (
+                        <>
+                          <Image
+                            src={activeCoverUrl}
+                            alt={courseFormData.name || 'Portada del curso'}
+                            fill
+                            unoptimized
+                            className="object-cover"
+                            onError={() => setFailedCoverSrc(activeCoverUrl)}
+                          />
+                          <span
+                            className={`absolute top-2.5 left-2.5 rounded-full px-2.5 py-0.5 text-[11px] font-medium backdrop-blur-sm ${
+                              selectedCoverPreview
+                                ? 'border border-[#145A42] bg-[#103C2D]/90 text-[#45D483]'
+                                : 'bg-black/65 text-white/85'
+                            }`}
+                          >
+                            {selectedCoverPreview ? 'Nueva portada' : 'Portada actual'}
+                          </span>
+                        </>
+                      ) : (
+                        <div className="flex h-full w-full flex-col items-center justify-center gap-2 px-4 text-center text-white/40">
+                          <ImageOff className="h-7 w-7 text-white/25" />
+                          <span className="text-xs">
+                            {hasCoverError
+                              ? 'No se pudo cargar la portada actual'
+                              : 'Sin portada registrada'}
+                          </span>
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="flex-1 min-w-0 space-y-2">
+                      <input
+                        ref={coverInputRef}
+                        type="file"
+                        accept="image/jpeg,image/png"
+                        id="file"
+                        onChange={(e) => updateSelectedCover(e.target.files?.[0] ?? null)}
+                        className="h-11 w-full bg-[#131716] py-2 px-4 cursor-pointer text-sm text-white outline-none rounded-lg border border-[#2B332F] file:mr-3 file:rounded-md file:border-0 file:bg-[#157347] file:px-3 file:py-1 file:text-xs file:font-semibold file:text-white hover:file:bg-[#1A8A56]"
+                      />
+                      <p className="text-xs text-white/45">
+                        Formatos permitidos: PNG o JPEG (máx. 5 MB). Deja vacío para
+                        conservar la portada actual.
+                      </p>
+                      {courseFormData.file && (
+                        <div className="flex flex-wrap items-center gap-3 pt-1">
+                          <span className="truncate text-xs text-[#45D483] max-w-xs">
+                            Seleccionado: {courseFormData.file.name}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              updateSelectedCover(null);
+                              if (coverInputRef.current) {
+                                coverInputRef.current.value = '';
+                              }
+                            }}
+                            className="text-xs text-white/50 hover:text-white underline cursor-pointer"
+                          >
+                            Descartar selección
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  </div>
                 </div>
               </div>
             </section>
