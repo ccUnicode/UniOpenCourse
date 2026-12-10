@@ -149,6 +149,7 @@ Administrar los recursos adicionales de las clases (archivos físicos, enlaces e
 - `src/materials/dto/create-file.dto.ts`
 - `src/materials/dto/create-link.dto.ts`
 - `src/materials/dto/create-reference.dto.ts`
+- `src/materials/dto/update-material.dto.ts`
 - `src/materials/materials.module.ts`
 - `src/utils/storage.config.ts`
 
@@ -158,12 +159,14 @@ Administrar los recursos adicionales de las clases (archivos físicos, enlaces e
 - Únicamente se admite la subida de documentos de tipo PDF y formatos de imagen (PNG, JPEG).
 - Los nombres originales de los archivos sufren un proceso de sanitización forzosa, acortándose a un máximo de 80 caracteres y eliminando caracteres conflictivos para prevenir errores en el sistema de archivos.
 - Al eliminarse una clase, todos los materiales asociados se eliminan permanentemente en cascada.
+- La edición administrativa (`PATCH /admin/materials/:id`) mantiene inmutables `class_id` y `material_type`, rechazando campos o archivos que no correspondan al tipo original del material.
+- Al reemplazar un archivo físico, se sube primero el nuevo recurso, se actualiza el registro con bloqueo optimista sobre `file_path` y se encola el archivo anterior en `StorageCleanupService` (descartando la nueva subida si falla la transacción).
 
 ### Dependencias
 
 - `PrismaService` (para acceso a la base de datos).
 - `@nestjs/platform-express` y `multer` (para la intercepción de archivos en memoria con `memoryStorage()`).
-- `StorageModule` / `StorageService` (subida a Cloudflare R2 y eliminación de archivos).
+- `StorageModule` / `StorageService` y `StorageCleanupService` (subida a Cloudflare R2, reemplazo seguro y limpieza diferida de archivos).
 - `storageConfig` (reglas de validación de tamaño y tipos MIME admitidos).
 
 ---
