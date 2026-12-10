@@ -3,7 +3,7 @@
 import React, { useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { BookOpen, Video, FileText, LogOut, Menu, X, Users } from 'lucide-react';
+import { BookOpen, Video, FileText, LogOut, Menu, X, Folder, Users } from 'lucide-react';
 
 import { logout } from '@/services/auth.service';
 
@@ -18,6 +18,7 @@ export const AdminSidebar = () => {
 
   const menuItems = [
     { icon: BookOpen, label: 'Cursos', href: '/admin/cursos' },
+    { icon: Folder, label: 'Categorías', href: '/admin/categorias' },
     { icon: Video, label: 'Clases', href: '/admin/clases' },
     { icon: FileText, label: 'Materiales', href: '/admin/materiales' },
     { icon: Users, label: 'Usuarios', href: '/admin/usuarios' },

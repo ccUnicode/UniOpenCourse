@@ -70,6 +70,8 @@ El proyecto sigue una arquitectura modular y separada por responsabilidades:
 | `/admin/login`                              | Inicio de sesión de administrador                                                                                                     |
 | `/admin/cursos/[courseId]`                  | Panel administrativo. Formulario de edición de detalles de un curso (gestiona imagen, datos básicos y campo opcional `url_trikaweb`). |
 | `/admin/cursos`                             | Listado/gestión de cursos                                                                                                             |
+| `/admin/categorias`                         | Listado y administración de categorías con buscador, tabla paginada y modal de creación                                               |
+| `/admin/categorias/[categoryId]`            | Detalle de categoría, edición de ficha y gestión de cursos asignados / disponibles                                                    |
 | `/admin/cursos/[courseId]/clases/[classId]` | Edición de clase                                                                                                                      |
 | `/admin/clases`                             | Gestión de clases                                                                                                                     |
 | `/admin/materiales`                         | Gestión de materiales                                                                                                                 |
