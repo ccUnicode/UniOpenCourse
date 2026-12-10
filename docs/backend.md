@@ -78,6 +78,41 @@ Gestionar cursos, búsqueda, detalle, visitas y operaciones administrativas.
 
 ---
 
+## Módulo: Categories
+
+### Responsabilidad
+
+Gestionar las categorías temáticas de los cursos, su listado público para estudiantes y selectores, así como el CRUD administrativo protegido con paginación y conteo de cursos asociados.
+
+### Requerimientos relacionados
+
+- UOC-7
+
+### Archivos principales
+
+- `src/categories/categories.controller.ts`
+- `src/categories/admin-categories.controller.ts`
+- `src/categories/categories.service.ts`
+- `src/categories/categories.module.ts`
+- `src/categories/dto/create-category.dto.ts`
+
+### Reglas de negocio
+
+- `GET /categories` devuelve la lista alfabética de todas las categorías disponibles sin requerir autenticación.
+- `GET /admin/categories` provee paginación (`page`, `limit` de 1 a 50) y búsqueda (`q`) por nombre insensible a mayúsculas, incluyendo `_count: { select: { courses: true } }`. Requiere rol `ADMIN`.
+- `GET /admin/categories/:id` devuelve el detalle de la categoría con sus cursos asociados ordenados por fecha de creación descendente.
+- `PATCH /admin/categories/:id` permite actualizar nombre, descripción y sincronizar (`set`) la lista de cursos asociados mediante sus IDs.
+- `POST /admin/categories` valida longitud y presencia del nombre y descripción, capturando violaciones de unicidad (P2002) para responder con conflicto HTTP 409.
+- `DELETE /admin/categories/:id` elimina la categoría manteniendo intactos los cursos existentes gracias a la relación muchos a muchos implícita de Prisma.
+- En la creación (`POST /admin/courses`) y actualización (`PATCH /admin/courses/:id`) de cursos, se acepta el campo opcional `category_ids` para asociar categorías temáticas.
+
+### Dependencias
+
+- `PrismaService` (acceso a tabla Category y relación implícita).
+- `AuthModule` / `JwtAuthGuard` / `RolesGuard` (`ADMIN`).
+
+---
+
 ## Módulo: Classes
 
 ### Responsabilidad
@@ -238,7 +273,9 @@ Gestionar el registro de usuarios, la verificación de correo electrónico, la a
 - `src/auth/dto/verify-email.dto.ts`
 - `src/auth/dto/resend-verification.dto.ts`
 - `src/auth/strategies/jwt.strategy.ts`
+- `src/auth/strategies/google.strategy.ts`
 - `src/auth/guards/jwt-auth.guard.ts`
+- `src/auth/guards/google-auth.guard.ts`
 - `src/auth/guards/roles.guard.ts`
 
 ### Reglas de negocio
@@ -252,12 +289,14 @@ Gestionar el registro de usuarios, la verificación de correo electrónico, la a
 - **Reenvío:** Protegido por rate-limit (máximo 5 solicitudes por IP cada 10 min) y un cooldown por usuario. Responde siempre con el mismo mensaje genérico para mitigar enumeración de usuarios.
 - **Login:** Acepta email o username (búsqueda case-insensitive). Exige que el correo esté verificado para usuarios regulares.
 - **JWT:** Caduca en 1 día. El `JwtStrategy` extrae el token preferentemente del header `Authorization: Bearer` o de la cookie `access_token`.
+- **Google OAuth:** Permite autenticación federada. Si el usuario es nuevo lo registra con rol `USER` y correo verificado; si ya existía, valida la cuenta sin alterar su contraseña local. Emite la cookie HttpOnly `access_token`.
 
 ### Dependencias
 
 - `PrismaService` (manejo de base de datos).
 - `MailModule` / `MailService` (envío de correos).
 - `JwtModule` y `@nestjs/passport` (seguridad y tokens).
+- `passport-google-oauth20` (estrategia oficial de Google OAuth 2.0).
 - `ThrottlerModule` (rate limit).
 
 ---
