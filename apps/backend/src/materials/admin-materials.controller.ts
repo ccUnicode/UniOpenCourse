@@ -4,6 +4,7 @@ import {
   Controller,
   Get,
   Post,
+  Patch,
   Body,
   Param,
   Query,
@@ -17,13 +18,31 @@ import {
   ValidationPipe,
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
+import type { MulterOptions } from '@nestjs/platform-express/multer/interfaces/multer-options.interface';
 import { MaterialsService } from './materials.service';
 import { CreateFileDto } from './dto/create-file.dto';
 import { CreateLinkDto } from './dto/create-link.dto';
 import { CreateReferenceDto } from './dto/create-reference.dto';
+import { UpdateMaterialDto } from './dto/update-material.dto';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../auth/guards/roles.guard';
 import { Roles } from '../auth/decorators/roles.decorator';
+
+const MATERIAL_FILE_UPLOAD_OPTIONS: MulterOptions = {
+  limits: { fileSize: 5 * 1024 * 1024 },
+  fileFilter: (_req, file, cb) => {
+    const allowed = ['application/pdf', 'image/png', 'image/jpeg'];
+    if (!allowed.includes(file.mimetype)) {
+      return cb(
+        new BadRequestException(
+          'Tipo de archivo no permitido. Solo se aceptan PDFs, PNGs y JPEGs.',
+        ),
+        false,
+      );
+    }
+    cb(null, true);
+  },
+};
 
 @UsePipes(
   new ValidationPipe({
@@ -61,23 +80,7 @@ export class AdminMaterialsController {
    * @returns The newly created file material record
    */
   @Post('file')
-  @UseInterceptors(
-    FileInterceptor('file', {
-      limits: { fileSize: 5 * 1024 * 1024 },
-      fileFilter: (req, file, cb) => {
-        const allowed = ['application/pdf', 'image/png', 'image/jpeg'];
-        if (!allowed.includes(file.mimetype)) {
-          return cb(
-            new BadRequestException(
-              'Tipo de archivo no permitido. Solo se aceptan PDFs, PNGs y JPEGs.',
-            ),
-            false,
-          );
-        }
-        cb(null, true);
-      },
-    }),
-  )
+  @UseInterceptors(FileInterceptor('file', MATERIAL_FILE_UPLOAD_OPTIONS))
   createFile(
     @Body() createFileDto: CreateFileDto,
     @UploadedFile() file?: Express.Multer.File,
@@ -98,6 +101,20 @@ export class AdminMaterialsController {
   @Post('reference')
   createReference(@Body() createReferenceDto: CreateReferenceDto) {
     return this.materialsService.createReference(createReferenceDto);
+  }
+
+  /**
+   * Updates an existing material's metadata or replaces its physical file
+   * Supports both JSON payloads and multipart/form-data (when replacing a file)
+   */
+  @Patch(':id')
+  @UseInterceptors(FileInterceptor('file', MATERIAL_FILE_UPLOAD_OPTIONS))
+  update(
+    @Param('id', ParseIntPipe) id: number,
+    @Body() updateMaterialDto: UpdateMaterialDto,
+    @UploadedFile() file?: Express.Multer.File,
+  ) {
+    return this.materialsService.update(id, updateMaterialDto, file);
   }
 
   /** Deletes a material by its ID */

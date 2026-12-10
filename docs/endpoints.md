@@ -633,6 +633,53 @@ Material de tipo referencia creado.
 
 - RF-18.2
 
+## PATCH /admin/materials/:id
+
+### Descripción
+
+Actualiza parcialmente los metadatos de un material existente o reemplaza su archivo físico en el almacenamiento (Cloudflare R2 o disco local).
+
+### Autenticación
+
+Requerida.
+
+### Roles permitidos
+
+Administrador.
+
+### Parámetros de ruta
+
+| Parámetro | Tipo   | Requerido | Descripción      |
+| --------- | ------ | --------- | ---------------- |
+| id        | number | Sí        | ID del material. |
+
+### Body (`application/json` o `multipart/form-data`)
+
+Debe enviarse al menos un campo o archivo compatible con el `material_type` original del registro:
+
+| Campo             | Tipo   | Requerido | Descripción                                                              |
+| ----------------- | ------ | --------- | ------------------------------------------------------------------------ |
+| filename          | string | No        | Nuevo nombre descriptivo del material (máx. 150 caracteres).             |
+| url_link          | string | No        | Nuevo enlace HTTPS externo (máx. 500 caracteres, solo tipo `link`).      |
+| written_reference | string | No        | Nuevo texto de referencia (máx. 1000 caracteres, solo tipo `reference`). |
+| file              | binary | No        | Nuevo archivo binario PDF, PNG o JPEG hasta 5MB (solo tipo `file`).      |
+
+### Respuesta 200
+
+Material actualizado.
+
+### Errores
+
+| Código | Caso                                                                                        |
+| ------ | ------------------------------------------------------------------------------------------- |
+| 400    | ID no numérico, body vacío, campos incompatibles con `material_type` o archivo no permitido |
+| 404    | Material no encontrado (NotFoundException)                                                  |
+| 409    | El material cambió o fue eliminado concurrentemente durante el reemplazo del archivo        |
+
+### Requerimientos relacionados
+
+- RF-18.3
+
 ## DELETE /admin/materials/:id
 
 ### Descripción
@@ -929,6 +976,69 @@ No aplica.
 | Código | Caso                  |
 | ------ | --------------------- |
 | N/A    | Ninguno especificado. |
+
+---
+
+## GET /auth/google
+
+### Descripción
+
+Inicia el flujo de autenticación con Google OAuth 2.0 redirigiendo al usuario a la pantalla de consentimiento.
+
+### Autenticación
+
+No requiere autenticación.
+
+### Roles permitidos
+
+Público.
+
+### Parámetros
+
+No aplica.
+
+### Respuesta 302 (Redirección)
+
+Redirige a la URL de autorización de Google (`https://accounts.google.com/o/oauth2/v2/auth?...`).
+
+### Errores
+
+| Código | Caso                                                         |
+| ------ | ------------------------------------------------------------ |
+| 500    | Error si las credenciales de Google OAuth no están configuradas en el entorno. |
+
+---
+
+## GET /auth/google/callback
+
+### Descripción
+
+Endpoint de retorno (*callback*) de Google OAuth. Autentica o registra al usuario en base de datos, establece la cookie HttpOnly `access_token` y redirige al frontend.
+
+### Autenticación
+
+Protegido por `GoogleAuthGuard`.
+
+### Roles permitidos
+
+Público.
+
+### Parámetros de consulta (Query)
+
+| Parámetro | Tipo   | Requerido | Descripción                                                        |
+| --------- | ------ | --------- | ------------------------------------------------------------------ |
+| code      | string | Sí        | Código de autorización temporal de Google para el canje.          |
+| state     | string | No        | Estado opcional para mitigación CSRF.                             |
+
+### Respuesta 302 (Redirección)
+
+Establece la cookie `access_token` y redirige a `${FRONTEND_URL}/auth/google/callback?token=<JWT>`.
+
+### Errores
+
+| Código | Caso                                                                |
+| ------ | ------------------------------------------------------------------- |
+| 401    | Error si el usuario cancela la pantalla de Google o falla el canje del código. |
 
 ---
 
@@ -1385,3 +1495,356 @@ Stream del archivo binario.
 ### Requerimientos relacionados
 
 - RF-12.11
+
+---
+
+## GET /categories
+
+### Descripción
+
+Lista todas las categorías disponibles para el uso general de estudiantes y selectores.
+
+### Autenticación
+
+No requiere autenticación.
+
+### Roles permitidos
+
+Público / Estudiantes.
+
+### Query params
+
+Ninguno.
+
+### Body
+
+Ninguno.
+
+### Respuesta 200
+
+Arreglo de categorías ordenadas alfabéticamente por nombre.
+
+```json
+[
+  {
+    "category_id": 1,
+    "name": "Ciencias de la Computación",
+    "description": "Cursos relacionados con programación y algoritmos",
+    "creation_date": "2026-11-24T21:00:00.000Z"
+  }
+]
+```
+
+### Requerimientos relacionados
+
+- UOC-7
+
+---
+
+## GET /admin/categories
+
+### Descripción
+
+Lista paginada de categorías para administración, con búsqueda opcional por nombre y conteo de cursos asociados.
+
+### Autenticación
+
+Requerida. Header `Authorization: Bearer <token>` (JWT).
+
+### Roles permitidos
+
+`ADMIN`.
+
+### Parámetros de consulta (Query)
+
+| Parámetro | Tipo   | Requerido | Descripción                                                 |
+| --------- | ------ | --------- | ----------------------------------------------------------- |
+| page      | number | No        | Número de página (por defecto `1`, mínimo `1`).             |
+| limit     | number | No        | Cantidad por página (por defecto `10`, entre `1` y `50`).   |
+| q         | string | No        | Búsqueda insensible a mayúsculas por nombre de la categoría. |
+
+### Body
+
+Ninguno.
+
+### Respuesta 200
+
+Objeto paginado con `data`, `total`, `page`, `limit` y `totalPages`.
+
+```json
+{
+  "data": [
+    {
+      "category_id": 1,
+      "name": "Ciencias de la Computación",
+      "description": "Cursos relacionados con programación y algoritmos",
+      "creation_date": "2026-11-24T21:00:00.000Z",
+      "_count": {
+        "courses": 5
+      }
+    }
+  ],
+  "total": 1,
+  "page": 1,
+  "limit": 10,
+  "totalPages": 1
+}
+```
+
+### Errores posibles
+
+| Código | Caso                     |
+| ------ | ------------------------ |
+| 401    | Token ausente o inválido |
+| 403    | Rol no autorizado        |
+
+### Requerimientos relacionados
+
+- UOC-7
+
+---
+
+## POST /admin/categories
+
+### Descripción
+
+Crea una nueva categoría.
+
+### Autenticación
+
+Requerida. Header `Authorization: Bearer <token>` (JWT).
+
+### Roles permitidos
+
+`ADMIN`.
+
+### Body (`application/json`)
+
+| Campo       | Tipo   | Requerido | Restricciones                             |
+| ----------- | ------ | --------- | ----------------------------------------- |
+| name        | string | Sí        | No vacío, máximo 100 caracteres, único    |
+| description | string | Sí        | No vacío                                  |
+
+```json
+{
+  "name": "Matemáticas Discretas",
+  "description": "Fundamentos lógicos y matemáticos para computación"
+}
+```
+
+### Respuesta 201
+
+Objeto de la categoría creada.
+
+```json
+{
+  "category_id": 2,
+  "name": "Matemáticas Discretas",
+  "description": "Fundamentos lógicos y matemáticos para computación",
+  "creation_date": "2026-11-24T21:00:00.000Z"
+}
+```
+
+### Errores posibles
+
+| Código | Caso                                                     |
+| ------ | -------------------------------------------------------- |
+| 400    | Datos inválidos (campos vacíos o exceden longitud)       |
+| 401    | Token ausente o inválido                                 |
+| 403    | Rol no autorizado                                        |
+| 409    | Ya existe una categoría con ese nombre                   |
+
+### Requerimientos relacionados
+
+- UOC-7
+
+---
+
+## DELETE /admin/categories/:id
+
+### Descripción
+
+Elimina una categoría sin afectar ni eliminar los cursos existentes asociados a ella.
+
+### Autenticación
+
+Requerida. Header `Authorization: Bearer <token>` (JWT).
+
+### Roles permitidos
+
+`ADMIN`.
+
+### Parámetros de ruta
+
+| Parámetro | Tipo   | Requerido | Descripción                     |
+| --------- | ------ | --------- | ------------------------------- |
+| id        | number | Sí        | Identificador de la categoría   |
+
+### Body
+
+Ninguno.
+
+### Respuesta 200
+
+Datos de la categoría eliminada.
+
+```json
+{
+  "category_id": 2,
+  "name": "Matemáticas Discretas",
+  "description": "Fundamentos lógicos y matemáticos para computación",
+  "creation_date": "2026-11-24T21:00:00.000Z"
+}
+```
+
+### Errores posibles
+
+| Código | Caso                                   |
+| ------ | -------------------------------------- |
+| 401    | Token ausente o inválido               |
+| 403    | Rol no autorizado                      |
+| 404    | La categoría especificada no existe    |
+
+### Requerimientos relacionados
+
+- UOC-7
+
+---
+
+## GET /admin/categories/:id
+
+### Descripción
+
+Obtiene el detalle de una categoría específica incluyendo el listado de sus cursos asociados.
+
+### Autenticación
+
+Requerida. Header `Authorization: Bearer <token>` (JWT).
+
+### Roles permitidos
+
+`ADMIN`.
+
+### Parámetros de ruta
+
+| Parámetro | Tipo   | Requerido | Descripción                     |
+| --------- | ------ | --------- | ------------------------------- |
+| id        | number | Sí        | Identificador de la categoría   |
+
+### Query params
+
+Ninguno.
+
+### Body
+
+Ninguno.
+
+### Respuesta 200
+
+Detalle de la categoría con sus cursos asociados ordenados por fecha de creación descendente.
+
+```json
+{
+  "category_id": 1,
+  "name": "Ciencias de la Computación",
+  "description": "Cursos relacionados con programación y algoritmos",
+  "creation_date": "2026-11-24T21:00:00.000Z",
+  "courses": [
+    {
+      "course_id": 10,
+      "name": "Estructuras de Datos",
+      "course_code": "CS102",
+      "url_image": "1732485600-cs102.png",
+      "description": "Introducción a listas, árboles y grafos"
+    }
+  ]
+}
+```
+
+### Errores posibles
+
+| Código | Caso                                   |
+| ------ | -------------------------------------- |
+| 401    | Token ausente o inválido               |
+| 403    | Rol no autorizado                      |
+| 404    | La categoría especificada no existe    |
+
+### Requerimientos relacionados
+
+- UOC-8
+
+---
+
+## PATCH /admin/categories/:id
+
+### Descripción
+
+Actualiza el nombre, la descripción o la lista de cursos asociados de una categoría.
+
+### Autenticación
+
+Requerida. Header `Authorization: Bearer <token>` (JWT).
+
+### Roles permitidos
+
+`ADMIN`.
+
+### Parámetros de ruta
+
+| Parámetro | Tipo   | Requerido | Descripción                     |
+| --------- | ------ | --------- | ------------------------------- |
+| id        | number | Sí        | Identificador de la categoría   |
+
+### Body (`application/json`)
+
+Todos los campos son opcionales.
+
+| Campo        | Tipo     | Requerido | Restricciones                             |
+| ------------ | -------- | --------- | ----------------------------------------- |
+| name         | string   | No        | Máximo 100 caracteres, único              |
+| description  | string   | No        | Cadena de texto                           |
+| course_ids   | number[] | No        | Arreglo con los IDs de los cursos a fijar |
+
+```json
+{
+  "name": "Ciencias de la Computación Avanzada",
+  "course_ids": [10, 15, 22]
+}
+```
+
+### Respuesta 200
+
+Categoría actualizada con el nuevo conjunto de cursos asociados.
+
+```json
+{
+  "category_id": 1,
+  "name": "Ciencias de la Computación Avanzada",
+  "description": "Cursos relacionados con programación y algoritmos",
+  "creation_date": "2026-11-24T21:00:00.000Z",
+  "courses": [
+    {
+      "course_id": 10,
+      "name": "Estructuras de Datos",
+      "course_code": "CS102",
+      "url_image": "1732485600-cs102.png",
+      "description": "Introducción a listas, árboles y grafos"
+    }
+  ]
+}
+```
+
+### Errores posibles
+
+| Código | Caso                                                     |
+| ------ | -------------------------------------------------------- |
+| 400    | Datos inválidos (exceden longitud o tipos erróneos)      |
+| 401    | Token ausente o inválido                                 |
+| 403    | Rol no autorizado                                        |
+| 404    | La categoría especificada no existe                      |
+| 409    | Ya existe otra categoría con ese nombre                  |
+
+### Requerimientos relacionados
+
+- UOC-8
+
