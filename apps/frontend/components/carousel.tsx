@@ -2,7 +2,7 @@
 import Link from 'next/link';
 import Image from 'next/image';
 import { Course } from '../interfaces/course.interface';
-import { getStorageImageUrl } from '@/utils/image-url';
+import { getStorageImageUrl, isLocalStorageImage } from '@/utils/image-url';
 import { useEffect, useState } from 'react';
 
 export default function Carousel({ data }: { data: Course[] }) {
@@ -57,7 +57,10 @@ export default function Carousel({ data }: { data: Course[] }) {
                   src={getStorageImageUrl(course.url_image)}
                   alt={course.name}
                   className="object-cover"
-                  unoptimized={process.env.NODE_ENV === 'development'}
+                  unoptimized={
+                    process.env.NODE_ENV === 'development' ||
+                    isLocalStorageImage(course.url_image)
+                  }
                   fill
                 />
               </figure>

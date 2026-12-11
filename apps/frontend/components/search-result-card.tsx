@@ -2,7 +2,7 @@ import { SearchResult } from '@/interfaces/search.interface';
 import { formatType } from '@/utils/search-format';
 import Image from 'next/image';
 import Link from 'next/link';
-import { getStorageImageUrl } from '@/utils/image-url';
+import { getStorageImageUrl, isLocalStorageImage } from '@/utils/image-url';
 
 export default function SearchResultCard({ resultado }: { resultado: SearchResult }) {
   return (
@@ -19,7 +19,10 @@ export default function SearchResultCard({ resultado }: { resultado: SearchResul
             src={getStorageImageUrl(resultado.image)}
             alt={resultado.title}
             fill
-            unoptimized={process.env.NODE_ENV === 'development'}
+            unoptimized={
+              process.env.NODE_ENV === 'development' ||
+              isLocalStorageImage(resultado.image)
+            }
             className="object-cover rounded-xl"
           />
         </figure>
