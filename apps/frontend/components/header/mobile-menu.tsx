@@ -8,9 +8,10 @@ import Navigation from './navigation';
 interface Props {
   setOpen: (open: boolean) => void;
   access_token: boolean;
+  isAdmin: boolean;
 }
 
-export default function MobileMenu({ setOpen, access_token }: Props) {
+export default function MobileMenu({ setOpen, access_token, isAdmin }: Props) {
   return (
     <Dialog.Portal>
       <Dialog.Overlay className="fixed inset-0 z-50 bg-black/40" />
@@ -31,7 +32,11 @@ export default function MobileMenu({ setOpen, access_token }: Props) {
             <GlobalSearcher onSearch={() => setOpen(false)} />
           </Suspense>
         </div>
-        <Navigation access_token={access_token} onNavigate={() => setOpen(false)} />
+        <Navigation
+          access_token={access_token}
+          isAdmin={isAdmin}
+          onNavigate={() => setOpen(false)}
+        />
       </Dialog.Content>
     </Dialog.Portal>
   );
