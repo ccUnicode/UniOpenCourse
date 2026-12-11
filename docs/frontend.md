@@ -135,6 +135,13 @@ del detalle, autenticación, IDs inválidos, 404 y propagación de errores.
 
 ## Apariencia y contenido de cursos
 
+Las imágenes del almacenamiento local configurado en `localhost`, `127.0.0.1`
+o `[::1]` se cargan directamente en el navegador, incluso al probar un build de
+producción local: el optimizador de Next.js rechaza IPs privadas. La utilidad
+`isLocalStorageImage()` limita este comportamiento al origen configurado en
+`NEXT_PUBLIC_API_URL` y a `/storage/`. Las imágenes remotas de R2 y otros orígenes
+públicos mantienen la optimización. No se habilita `dangerouslyAllowLocalIP`.
+
 - La paleta oscura se fija en `app/globals.css`, incluyendo `color-scheme: dark`
   para controles nativos. Los colores no dependen de `prefers-color-scheme` ni
   del tema seleccionado en Windows o el navegador.

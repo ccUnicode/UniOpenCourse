@@ -1,5 +1,5 @@
 import Image from 'next/image';
-import { getStorageImageUrl } from '@/utils/image-url';
+import { getStorageImageUrl, isLocalStorageImage } from '@/utils/image-url';
 interface Teacher {
   name: string;
   last_name: string;
@@ -58,7 +58,9 @@ export default function CourseHero({
             src={getStorageImageUrl(imageUrl)}
             fill
             alt="Course Background"
-            unoptimized={process.env.NODE_ENV === 'development'}
+            unoptimized={
+              process.env.NODE_ENV === 'development' || isLocalStorageImage(imageUrl)
+            }
             className="object-cover"
           />
         ) : (
