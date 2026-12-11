@@ -334,20 +334,60 @@ Ver `apps/frontend/.env.example`.
 
 **Verificación** — Usuario abre `/verificar-email?token=...` → `POST /api/auth/verify-email` → éxito redirige a `/login?verified=true`; error muestra formulario de reenvío.
 
-**Login usuario** — Acepta correo o username. Si `403` con `EMAIL_NOT_VERIFIED`, muestra reenvío. Éxito: `USER` → `/dashboard`, `ADMIN` → `/admin/cursos`.
+**Login usuario** — Acepta correo o username. Si `403` con `EMAIL_NOT_VERIFIED`, muestra reenvío. Tanto `USER` como `ADMIN` entran a `/dashboard`, la vista inicial de cursos visitados.
 
-**Login admin** — `/admin/login` → `/api/auth/admin/login` → `/admin/cursos`. Enlace oculto en el © del footer.
+**Login admin** — `/admin/login` → `/api/auth/admin/login` → `/dashboard`.
+Guarda también el nombre para el saludo inicial. Este formulario conserva la
+validación de credenciales administrativas, pero no abre gestión automáticamente.
+El enlace al login administrativo permanece en el © del footer.
 
 **Logout** — `LogoutButton` → `auth.service.ts` → borra cookie mediante el handler;
 tras éxito limpia el nombre de `localStorage` con `user-session.ts` → `/`.
 
-**Middleware** — Protege `/admin/*` (JWT + rol `ADMIN`). `/dashboard` comprueba sesión en cliente con `/api/auth/session`.
+**Middleware** — Protege `/admin/*` (JWT + rol `ADMIN`) y permite `/dashboard` a
+ambos roles con JWT válido. Las cookies ausentes o vencidas requieren login.
+La página `/dashboard` comprueba además sesión en cliente con `/api/auth/session`.
 
 ### Navegación
 
-- **`components/header/header.tsx`** — Detecta cookie en servidor.
-- **`components/header/navigation.tsx`** — “Iniciar Sesión” o `LogoutButton`.
-- **`app/dashboard/page.tsx`** — Requiere sesión USER; consulta `getSession()` y carga cursos con `getStudentDashboard()`.
+- **`components/header/header.tsx`** — Valida el JWT en servidor y comparte solo
+  el estado autenticado y la condición de administrador con el menú.
+- **`components/header/navigation.tsx`** — Muestra login/logout y, solo para
+  `ADMIN`, “Ir al dashboard administrativo” hacia `/admin/cursos`. Dentro del
+  panel ese botón cambia a “Volver a la vista inicial” hacia `/dashboard`.
+  La misma navegación está disponible en el menú móvil; el menú horizontal se
+  muestra desde 1280 px para que el texto del botón no desborde el encabezado.
+- **`components/admin/AdminSidebar.tsx`** — Incluye también un acceso de regreso
+  a `/dashboard`, sin cerrar sesión ni modificar el rol.
+- **`app/dashboard/page.tsx`** — Admite `USER` y `ADMIN`; consulta `getSession()`
+  y carga los cursos visitados de la misma cuenta con `getStudentDashboard()`.
+- **`app/page.tsx`, `/login`, `/registro` y `/admin/login`** — Las sesiones de
+  administrador siguen el mismo destino inicial `/dashboard`. El acceso a la
+  gestión es una navegación explícita, sin cambiar permisos ni emitir otro JWT.
+
+### Comprobación de la vista inicial del administrador
+
+1. Iniciar sesión con `ADMIN` en `/login` y en `/admin/login`: ambos deben abrir
+   `/dashboard`, mostrar el saludo y permitir acceder al catálogo y a clases.
+2. Pulsar “Ir al dashboard administrativo”, abrir una sección de gestión y
+   regresar con “Volver a la vista inicial”. La cuenta debe seguir autenticada
+   como `ADMIN` y conservar el acceso a gestión.
+3. Repetir el recorrido desde el menú móvil y comprobar que no haya desbordamiento
+   en el navbar ni redirecciones en bucle al regresar a `/dashboard` o `/`.
+4. Repetir con `USER`: no debe aparecer el botón administrativo; acceder
+   directamente a `/admin/cursos` debe seguir requiriendo credenciales de admin.
+5. Sin sesión o con cookie vencida, `/dashboard` debe pedir login y el navbar
+   no debe mostrar opciones autenticadas. Las pruebas `tests/access.test.mjs`
+   cubren la protección de rutas y la entrada compartida de ambos roles.
+
+Validación realizada: 28 pruebas del frontend, TypeScript, ESLint y build de
+producción con Webpack correctos. En Chrome con backend local se comprobaron los
+dos formularios de login del admin, acceso a clases e historial propio, ida y
+vuelta entre vistas conservando `ADMIN`, redirecciones desde `/`, `/login`,
+`/registro` y `/admin/login`, y navegación a 375, 768, 1024, 1280, 1440 y 1536 px.
+También se verificó que `USER` no ve el acceso administrativo y recibe rechazo
+al intentar abrir gestión, y que una cookie realmente vencida muestra navegación
+de invitado y exige login.
 
 ### Validación de la separación de servicios
 

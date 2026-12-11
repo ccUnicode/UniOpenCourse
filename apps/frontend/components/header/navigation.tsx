@@ -1,14 +1,21 @@
+'use client';
+
 import Link from 'next/link';
 import LogoutButton from '../logout-button';
+import { usePathname } from 'next/navigation';
 export default function Navigation({
   access_token,
+  isAdmin,
   onNavigate,
 }: {
   access_token: boolean;
+  isAdmin: boolean;
   onNavigate?: () => void;
 }) {
+  const pathname = usePathname();
+  const inAdminPanel = pathname.startsWith('/admin/') && pathname !== '/admin/login';
   return (
-    <ul className="flex flex-col md:flex-row w-full items-center justify-between text-sm font-semibold">
+    <ul className="flex flex-col xl:flex-row w-full items-center justify-between gap-2 xl:gap-4 text-sm font-semibold">
       <li className="h-15 flex items-center">
         <Link
           onClick={() => {
@@ -30,8 +37,24 @@ export default function Navigation({
         </Link>
       </li>
 
+      {access_token && isAdmin && (
+        <li className="flex items-center">
+          <Link
+            href={inAdminPanel ? '/dashboard' : '/admin/cursos'}
+            onClick={() => onNavigate?.()}
+            className="inline-flex min-h-10 items-center justify-center rounded-lg border border-button-border/50 px-3 py-2 text-center text-button-border hover:bg-white/5 transition-colors"
+          >
+            {inAdminPanel
+              ? 'Volver a la vista inicial'
+              : 'Ir al dashboard administrativo'}
+          </Link>
+        </li>
+      )}
+
       {access_token ? (
-        <LogoutButton message="Cerrar Sesión" />
+        <li className="flex items-center">
+          <LogoutButton message="Cerrar Sesión" />
+        </li>
       ) : (
         <li className="h-15 flex items-center">
           <Link
