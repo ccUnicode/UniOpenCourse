@@ -100,6 +100,52 @@ export const createReferenceMaterial = async (
   return await response.json();
 };
 
+export interface UpdateMaterialPayload {
+  filename?: string;
+  url_link?: string;
+  written_reference?: string;
+  file?: File | null;
+}
+
+/**
+ * Updates an existing material's metadata (JSON) or replaces its physical file (FormData)
+ * through PATCH /admin/materials/:id while preserving field validation errors.
+ */
+export const updateMaterial = async (
+  id: number,
+  payload: UpdateMaterialPayload,
+): Promise<Material> => {
+  let body: BodyInit;
+
+  if (payload.file) {
+    const formData = new FormData();
+    if (payload.filename !== undefined) {
+      formData.append('filename', payload.filename);
+    }
+    formData.append('file', payload.file);
+    body = formData;
+  } else {
+    body = JSON.stringify({
+      ...(payload.filename !== undefined && { filename: payload.filename }),
+      ...(payload.url_link !== undefined && { url_link: payload.url_link }),
+      ...(payload.written_reference !== undefined && {
+        written_reference: payload.written_reference,
+      }),
+    });
+  }
+
+  const response = await apiFetch(`admin/materials/${id}`, {
+    method: 'PATCH',
+    body,
+  });
+
+  if (!response.ok) {
+    await throwApiError(response, 'Error al actualizar el material');
+  }
+
+  return await response.json();
+};
+
 /** Deletes a material through the authenticated proxy. */
 export const deleteMaterial = async (id: number): Promise<void> => {
   try {

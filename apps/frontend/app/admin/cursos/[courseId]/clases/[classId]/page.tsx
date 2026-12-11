@@ -13,12 +13,15 @@ import {
   getMaterialDownloadUrl,
   mapApiMaterial,
 } from '@/utils/material-format';
+import { getYoutubeThumbnailUrl } from '@/utils/video-url';
 
 import React, { useState, useMemo, useEffect } from 'react';
+import Image from 'next/image';
 import Link from 'next/link';
 import {
   Search,
   ExternalLink,
+  SquarePen,
   Trash2,
   FolderOpen,
   FileText,
@@ -26,8 +29,10 @@ import {
   BookOpen,
   Plus,
   ArrowLeft,
+  VideoOff,
 } from 'lucide-react';
 import { AdminSidebar } from '@/components/admin/AdminSidebar';
+import { EditMaterialModal } from '@/components/admin/EditMaterialModal';
 import { useParams } from 'next/navigation';
 import {
   CLASS_LIMITS,
@@ -93,6 +98,7 @@ export default function AdminClassPage() {
     url_youtube: '',
   });
   const [classFormErrors, setClassFormErrors] = useState<Record<string, string>>({});
+  const [failedThumbnailSrc, setFailedThumbnailSrc] = useState<string | null>(null);
 
   // Materials state
   const [materials, setMaterials] = useState<ClassMaterial[]>([]);
@@ -228,7 +234,6 @@ export default function AdminClassPage() {
   }, []);
 
   const openCreateModal = () => {
-    setEditingMaterial(null);
     setFormData({ name: '', type: '', url: '', reference: '', file: null });
     setFormErrors({});
     setIsFormModalOpen(true);
@@ -275,10 +280,10 @@ export default function AdminClassPage() {
     } else if (formData.type === 'reference') {
       if (!formData.reference.trim()) errors.reference = 'La referencia es obligatoria';
     } else if (formData.type === 'file') {
-      if (!formData.file && !editingMaterial) errors.file = 'Debes subir un archivo';
-      else if (formData.file && !isAllowedMaterialFile(formData.file)) {
+      if (!formData.file) errors.file = 'Debes subir un archivo';
+      else if (!isAllowedMaterialFile(formData.file)) {
         errors.file = 'Tipo de archivo no permitido. Solo se aceptan PDFs, PNGs y JPEGs.';
-      } else if (formData.file && formData.file.size > MATERIAL_LIMITS.fileSizeBytes) {
+      } else if (formData.file.size > MATERIAL_LIMITS.fileSizeBytes) {
         errors.file = 'El archivo no puede superar 5 MB.';
       }
     }
@@ -288,37 +293,28 @@ export default function AdminClassPage() {
 
     setIsSubmitting(true);
     try {
-      if (editingMaterial) {
-        // Material editing is not supported by the backend API yet
-        setFormErrors({
-          name: 'La edición de materiales no está disponible aún. Elimina el material y créalo de nuevo.',
-        });
-        setIsSubmitting(false);
-        return;
-      } else {
-        let created;
-        if (formData.type === 'link') {
-          created = await createLinkMaterialApi(
-            parseInt(classId),
-            trimmedName,
-            formData.url.trim(),
-          );
-        } else if (formData.type === 'reference') {
-          created = await createReferenceMaterialApi(
-            parseInt(classId),
-            trimmedName,
-            formData.reference.trim(),
-          );
-        } else if (formData.type === 'file' && formData.file) {
-          created = await createFileMaterialApi(
-            parseInt(classId),
-            trimmedName,
-            formData.file,
-          );
-        }
-        if (created) {
-          setMaterials([...materials, mapApiMaterial(created)]);
-        }
+      let created;
+      if (formData.type === 'link') {
+        created = await createLinkMaterialApi(
+          parseInt(classId),
+          trimmedName,
+          formData.url.trim(),
+        );
+      } else if (formData.type === 'reference') {
+        created = await createReferenceMaterialApi(
+          parseInt(classId),
+          trimmedName,
+          formData.reference.trim(),
+        );
+      } else if (formData.type === 'file' && formData.file) {
+        created = await createFileMaterialApi(
+          parseInt(classId),
+          trimmedName,
+          formData.file,
+        );
+      }
+      if (created) {
+        setMaterials([...materials, mapApiMaterial(created)]);
       }
       setIsFormModalOpen(false);
     } catch (e) {
@@ -339,6 +335,10 @@ export default function AdminClassPage() {
       </div>
     );
   }
+
+  const youtubeThumbnailUrl = getYoutubeThumbnailUrl(classFormData.url_youtube);
+  const hasThumbnailError =
+    Boolean(youtubeThumbnailUrl) && failedThumbnailSrc === youtubeThumbnailUrl;
 
   return (
     <div className="min-h-screen bg-background-secondary text-white font-sans">
@@ -406,8 +406,8 @@ export default function AdminClassPage() {
               <h2 className="text-lg font-bold text-white mb-6">
                 Información de la clase
               </h2>
-              <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-                <div className="space-y-4">
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+                <div className="lg:col-span-7 space-y-4">
                   <div>
                     <label className="mb-1.5 block text-sm font-normal text-white/85">
                       Título
@@ -451,28 +451,77 @@ export default function AdminClassPage() {
                       </p>
                     )}
                   </div>
-                </div>
-                <div>
-                  <label className="mb-1.5 block text-sm font-normal text-white/85">
-                    Descripción
-                  </label>
-                  <textarea
-                    maxLength={CLASS_LIMITS.description}
-                    value={classFormData.description}
-                    onChange={(e) =>
-                      setClassFormData({ ...classFormData, description: e.target.value })
-                    }
-                    rows={5}
-                    className="w-full rounded-[10px] border border-[#2B332F] bg-[#131716] p-4 text-sm text-white outline-none focus:border-[#157347] focus:ring-2 focus:ring-[#157347]/20 resize-none"
-                  />
-                  <p className="mt-1 text-right text-xs text-white/40">
-                    {classFormData.description.length}/{CLASS_LIMITS.description}
-                  </p>
-                  {classFormErrors.description && (
-                    <p className="mt-1 text-xs text-red-400">
-                      {classFormErrors.description}
+                  <div>
+                    <label className="mb-1.5 block text-sm font-normal text-white/85">
+                      Descripción
+                    </label>
+                    <textarea
+                      maxLength={CLASS_LIMITS.description}
+                      value={classFormData.description}
+                      onChange={(e) =>
+                        setClassFormData({
+                          ...classFormData,
+                          description: e.target.value,
+                        })
+                      }
+                      rows={4}
+                      className="w-full rounded-[10px] border border-[#2B332F] bg-[#131716] p-4 text-sm text-white outline-none focus:border-[#157347] focus:ring-2 focus:ring-[#157347]/20 resize-none"
+                    />
+                    <p className="mt-1 text-right text-xs text-white/40">
+                      {classFormData.description.length}/{CLASS_LIMITS.description}
                     </p>
-                  )}
+                    {classFormErrors.description && (
+                      <p className="mt-1 text-xs text-red-400">
+                        {classFormErrors.description}
+                      </p>
+                    )}
+                  </div>
+                </div>
+
+                <div className="lg:col-span-5 flex flex-col">
+                  <span className="mb-1.5 block text-sm font-normal text-white/85">
+                    Vista previa del video
+                  </span>
+                  <div className="relative aspect-video w-full overflow-hidden rounded-xl border border-[#2B332F] bg-[#131716]">
+                    {youtubeThumbnailUrl && !hasThumbnailError ? (
+                      <>
+                        <Image
+                          src={youtubeThumbnailUrl}
+                          alt={classFormData.title || 'Miniatura del video de YouTube'}
+                          fill
+                          unoptimized
+                          className="object-cover"
+                          onError={() => setFailedThumbnailSrc(youtubeThumbnailUrl)}
+                        />
+                        <span className="absolute top-2.5 left-2.5 rounded-full bg-black/65 px-2.5 py-0.5 text-[11px] font-medium text-white/85 backdrop-blur-sm">
+                          Miniatura YouTube
+                        </span>
+                      </>
+                    ) : (
+                      <div className="flex h-full w-full flex-col items-center justify-center gap-2 px-6 text-center text-white/40">
+                        <VideoOff className="h-8 w-8 text-white/25" />
+                        <span className="text-xs leading-relaxed">
+                          {hasThumbnailError
+                            ? 'No se pudo cargar la miniatura de este video.'
+                            : classFormData.url_youtube.trim()
+                              ? 'Ingresa un enlace válido de YouTube para previsualizar la miniatura.'
+                              : 'Esta clase no tiene un enlace de YouTube configurado.'}
+                        </span>
+                      </div>
+                    )}
+                  </div>
+                  {youtubeThumbnailUrl &&
+                    isHttpsUrl(classFormData.url_youtube.trim()) && (
+                      <a
+                        href={classFormData.url_youtube.trim()}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="mt-2 inline-flex items-center gap-1.5 self-start text-xs font-medium text-[#13A47D] hover:underline"
+                      >
+                        Ver video en YouTube
+                        <ExternalLink className="h-3.5 w-3.5" />
+                      </a>
+                    )}
                 </div>
               </div>
             </section>
@@ -620,29 +669,21 @@ export default function AdminClassPage() {
                             </td>
                             <td className="px-5 py-4 text-right">
                               <div className="flex items-center justify-end gap-1">
-                                {m.type !== 'reference' &&
-                                  (m.type === 'file' || m.url) && (
-                                    <a
-                                      href={
-                                        m.type === 'file'
-                                          ? getMaterialDownloadUrl(m.id)
-                                          : m.url
-                                      }
-                                      target="_blank"
-                                      rel="noopener noreferrer"
-                                      aria-label="Abrir material"
-                                      title="Abrir material"
-                                      className="inline-flex h-8 w-8 items-center justify-center rounded-md text-white/35 hover:bg-white/5 hover:text-[#13A47D] transition-colors"
-                                    >
-                                      <ExternalLink className="w-4 h-4" />
-                                    </a>
-                                  )}
+                                <button
+                                  onClick={() => setEditingMaterial(m)}
+                                  type="button"
+                                  aria-label="Editar material"
+                                  title="Editar material"
+                                  className="inline-flex h-8 w-8 items-center justify-center rounded-md text-white/35 hover:bg-white/5 hover:text-white transition-colors cursor-pointer"
+                                >
+                                  <SquarePen className="w-4 h-4" />
+                                </button>
                                 <button
                                   onClick={() => confirmDelete(m)}
                                   type="button"
                                   aria-label="Eliminar material"
                                   title="Eliminar material"
-                                  className="inline-flex h-8 w-8 items-center justify-center rounded-md text-white/35 hover:bg-red-500/10 hover:text-red-400 transition-colors"
+                                  className="inline-flex h-8 w-8 items-center justify-center rounded-md text-white/35 hover:bg-red-500/10 hover:text-red-400 transition-colors cursor-pointer"
                                 >
                                   <Trash2 className="w-4 h-4" />
                                 </button>
@@ -706,8 +747,20 @@ export default function AdminClassPage() {
                           )}
                           <div className="flex items-center gap-1">
                             <button
+                              type="button"
+                              onClick={() => setEditingMaterial(m)}
+                              aria-label="Editar material"
+                              title="Editar material"
+                              className="p-2 text-white/35 hover:text-white transition-colors"
+                            >
+                              <SquarePen className="w-4 h-4" />
+                            </button>
+                            <button
+                              type="button"
                               onClick={() => confirmDelete(m)}
-                              className="p-2 text-white/35 hover:text-red-400"
+                              aria-label="Eliminar material"
+                              title="Eliminar material"
+                              className="p-2 text-white/35 hover:text-red-400 transition-colors"
                             >
                               <Trash2 className="w-4 h-4" />
                             </button>
@@ -727,9 +780,7 @@ export default function AdminClassPage() {
       {isFormModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 backdrop-blur-sm px-4">
           <div className="w-full max-w-xl rounded-2xl border border-[#2B332F] bg-[#1A201D] p-6 shadow-2xl max-h-[90vh] overflow-y-auto">
-            <h2 className="text-xl font-bold text-white">
-              {editingMaterial ? 'Editar material' : 'Agregar material'}
-            </h2>
+            <h2 className="text-xl font-bold text-white">Agregar material</h2>
             <p className="mt-1 text-sm text-white/50">
               Registra un recurso externo para esta clase.
             </p>
@@ -847,7 +898,7 @@ export default function AdminClassPage() {
                 </div>
               )}
 
-              {formData.type === 'file' && !editingMaterial && (
+              {formData.type === 'file' && (
                 <div>
                   <span className="mb-1.5 block text-sm font-normal text-white/85">
                     Archivo (PDF, PNG, JPG)
@@ -894,17 +945,25 @@ export default function AdminClassPage() {
                   disabled={isSubmitting}
                   className="w-full sm:w-auto rounded-[10px] bg-[#157347] px-5 py-2.5 text-sm font-semibold text-white hover:bg-[#1A8A56] focus:ring-2 focus:ring-[#1A8A56]/40 transition-colors disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
                 >
-                  {isSubmitting
-                    ? 'Guardando...'
-                    : editingMaterial
-                      ? 'Guardar cambios'
-                      : 'Agregar material'}
+                  {isSubmitting ? 'Guardando...' : 'Agregar material'}
                 </button>
               </div>
             </form>
           </div>
         </div>
       )}
+
+      {/* Modal Editar Material */}
+      <EditMaterialModal
+        material={editingMaterial}
+        onClose={() => setEditingMaterial(null)}
+        onSaved={(updated) => {
+          const mapped = mapApiMaterial(updated);
+          setMaterials((prev) =>
+            prev.map((item) => (item.id === mapped.id ? mapped : item)),
+          );
+        }}
+      />
 
       {/* Modal Eliminar Material */}
       {isDeleteModalOpen && materialToDelete && (
