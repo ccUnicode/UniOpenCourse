@@ -61,11 +61,7 @@ export default function Login() {
       .then((res) => res.json())
       .then((data) => {
         if (data.authenticated) {
-          if (data.role === 'ADMIN') {
-            router.replace('/admin/cursos');
-          } else {
-            router.replace('/dashboard');
-          }
+          router.replace('/dashboard');
         }
       })
       .catch(() => {});
@@ -120,11 +116,7 @@ export default function Login() {
           saveUserDisplayName(data.user.name);
         }
 
-        if (data.user && data.user.role === 'ADMIN') {
-          window.location.replace('/admin/cursos');
-        } else {
-          window.location.replace('/dashboard');
-        }
+        window.location.replace('/dashboard');
       } else if (data.code === 'EMAIL_NOT_VERIFIED') {
         setUnverifiedEmail(data.email || identifier.trim());
       } else {

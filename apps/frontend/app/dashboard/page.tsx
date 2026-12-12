@@ -30,11 +30,6 @@ export default function Dashboard() {
         return;
       }
 
-      if (session.role === 'ADMIN') {
-        router.replace('/admin/cursos');
-        return;
-      }
-
       const currentName = getUserDisplayName();
       if (currentName === 'Estudiante' && session.email) {
         const fallbackName = session.email.split('@')[0];

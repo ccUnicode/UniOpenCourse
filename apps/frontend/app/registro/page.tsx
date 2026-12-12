@@ -61,11 +61,7 @@ export default function Registro() {
       .then((res) => res.json())
       .then((data) => {
         if (data.authenticated) {
-          if (data.role === 'ADMIN') {
-            router.replace('/admin/cursos');
-          } else {
-            router.replace('/dashboard');
-          }
+          router.replace('/dashboard');
         }
       })
       .catch(() => {});

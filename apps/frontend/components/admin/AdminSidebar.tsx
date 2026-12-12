@@ -3,7 +3,17 @@
 import React, { useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { BookOpen, Video, FileText, LogOut, Menu, X } from 'lucide-react';
+import {
+  BookOpen,
+  Video,
+  FileText,
+  LogOut,
+  Menu,
+  X,
+  Folder,
+  Users,
+  Home,
+} from 'lucide-react';
 
 import { logout } from '@/services/auth.service';
 
@@ -18,8 +28,10 @@ export const AdminSidebar = () => {
 
   const menuItems = [
     { icon: BookOpen, label: 'Cursos', href: '/admin/cursos' },
+    { icon: Folder, label: 'Categorías', href: '/admin/categorias' },
     { icon: Video, label: 'Clases', href: '/admin/clases' },
     { icon: FileText, label: 'Materiales', href: '/admin/materiales' },
+    { icon: Users, label: 'Usuarios', href: '/admin/usuarios' },
   ];
 
   return (
@@ -57,6 +69,7 @@ export const AdminSidebar = () => {
               <Link
                 key={item.href}
                 href={item.href}
+                aria-current={isActive ? 'page' : undefined}
                 onClick={() => setIsOpen(false)}
                 className={`flex items-center gap-3 rounded-lg px-4 py-3 transition-colors duration-200 cursor-pointer ${
                   isActive
@@ -71,6 +84,14 @@ export const AdminSidebar = () => {
           })}
         </nav>
         <div className="pt-6 border-t border-[#2B332F]">
+          <Link
+            href="/dashboard"
+            onClick={() => setIsOpen(false)}
+            className="flex items-center gap-3 rounded-lg px-4 py-3 text-white/60 hover:bg-white/5 hover:text-white transition-colors"
+          >
+            <Home className="w-5 h-5 shrink-0" />
+            <span className="text-sm font-medium">Volver a la vista inicial</span>
+          </Link>
           <button
             onClick={handleLogout}
             className="flex w-full items-center gap-3 rounded-lg px-4 py-3 text-white/60 hover:bg-white/5 hover:text-white transition-colors duration-200 cursor-pointer"

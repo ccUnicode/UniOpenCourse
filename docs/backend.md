@@ -2,6 +2,55 @@
 
 Documentación del backend del monorepo (NestJS, Prisma, PostgreSQL).
 
+## Módulo: Users
+
+### Responsabilidad
+
+Consultar usuarios registrados desde administración (UOC-1 y UOC-4). Expone
+`GET /admin/users` y `GET /admin/users/:id`, protegidos por `JwtAuthGuard`,
+`RolesGuard` y `@Roles('ADMIN')`.
+No representa usuarios conectados en tiempo real.
+
+### Archivos principales
+
+- `src/users/users.module.ts`: registrado en `AppModule`, importa `PrismaModule`.
+- `src/users/admin-users.controller.ts`: ruta administrativa y validación de query.
+- `src/users/users.service.ts`: consulta y conteo mediante transacción de Prisma.
+- `src/users/dto/find-all-users.dto.ts`: búsqueda y paginación.
+- `src/users/dto/find-one-user.dto.ts`: ID entero positivo dentro del rango de PostgreSQL.
+
+### Reglas de negocio
+
+- Paginación desde página 1, tamaño predeterminado 10 y máximo 100.
+- Búsqueda parcial por nombre, apellido, username o correo sin distinguir mayúsculas;
+  recorta espacios externos y admite hasta 100 caracteres.
+- Orden por fecha de registro descendente y, en caso de empate, ID descendente.
+- Devuelve `data`, `total`, `page`, `limit` y `totalPages`; el conteo usa el mismo
+  filtro que el listado.
+- Usa una selección explícita de campos básicos, estado de verificación y rol.
+  No consulta ni devuelve hashes de contraseña ni tokens.
+- No modifica usuarios ni requiere cambios en el esquema de base de datos.
+- El detalle devuelve el perfil, la fecha de verificación (nullable), el rol y
+  `visited_courses` con los datos básicos de cada curso y su docente. Solo selecciona
+  campos permitidos en cada nivel; no carga contraseñas ni tokens.
+- Las visitas corresponden al usuario solicitado y se ordenan por última visita
+  descendente, con ID de curso descendente como desempate. Sin visitas devuelve `[]`.
+- Un ID inválido devuelve `400`; un usuario inexistente devuelve `404` con el mensaje
+  `Usuario no encontrado`. Un fallo de base de datos no se transforma en `404`.
+
+### Pruebas
+
+`users.service.spec.ts` comprueba selección de campos, búsqueda, orden y
+paginación. `admin-users.controller.spec.ts` comprueba por HTTP la ruta del módulo
+con JWT y guards reales, sustituyendo únicamente la base de datos: acceso de
+administrador, rechazo de usuarios regulares, tokens inválidos/expirados y
+validación de parámetros. El detalle incluye casos de usuario sin visitas,
+verificación pendiente y usuario inexistente; el servicio comprueba la selección
+segura de campos y la propagación de fallos de base de datos.
+
+Contrato completo: [GET /admin/users](./endpoints.md#get-adminusers).
+Detalle: [GET /admin/users/:id](./endpoints.md#get-adminusersid).
+
 **Convención:**
 
 - El código vive en `apps/backend/`.
@@ -78,6 +127,41 @@ Gestionar cursos, búsqueda, detalle, visitas y operaciones administrativas.
 
 ---
 
+## Módulo: Categories
+
+### Responsabilidad
+
+Gestionar las categorías temáticas de los cursos, su listado público para estudiantes y selectores, así como el CRUD administrativo protegido con paginación y conteo de cursos asociados.
+
+### Requerimientos relacionados
+
+- UOC-7
+
+### Archivos principales
+
+- `src/categories/categories.controller.ts`
+- `src/categories/admin-categories.controller.ts`
+- `src/categories/categories.service.ts`
+- `src/categories/categories.module.ts`
+- `src/categories/dto/create-category.dto.ts`
+
+### Reglas de negocio
+
+- `GET /categories` devuelve la lista alfabética de todas las categorías disponibles sin requerir autenticación.
+- `GET /admin/categories` provee paginación (`page`, `limit` de 1 a 50) y búsqueda (`q`) por nombre insensible a mayúsculas, incluyendo `_count: { select: { courses: true } }`. Requiere rol `ADMIN`.
+- `GET /admin/categories/:id` devuelve el detalle de la categoría con sus cursos asociados ordenados por fecha de creación descendente.
+- `PATCH /admin/categories/:id` permite actualizar nombre, descripción y sincronizar (`set`) la lista de cursos asociados mediante sus IDs.
+- `POST /admin/categories` valida longitud y presencia del nombre y descripción, capturando violaciones de unicidad (P2002) para responder con conflicto HTTP 409.
+- `DELETE /admin/categories/:id` elimina la categoría manteniendo intactos los cursos existentes gracias a la relación muchos a muchos implícita de Prisma.
+- En la creación (`POST /admin/courses`) y actualización (`PATCH /admin/courses/:id`) de cursos, se acepta el campo opcional `category_ids` para asociar categorías temáticas.
+
+### Dependencias
+
+- `PrismaService` (acceso a tabla Category y relación implícita).
+- `AuthModule` / `JwtAuthGuard` / `RolesGuard` (`ADMIN`).
+
+---
+
 ## Módulo: Classes
 
 ### Responsabilidad
@@ -149,6 +233,7 @@ Administrar los recursos adicionales de las clases (archivos físicos, enlaces e
 - `src/materials/dto/create-file.dto.ts`
 - `src/materials/dto/create-link.dto.ts`
 - `src/materials/dto/create-reference.dto.ts`
+- `src/materials/dto/update-material.dto.ts`
 - `src/materials/materials.module.ts`
 - `src/utils/storage.config.ts`
 
@@ -158,12 +243,14 @@ Administrar los recursos adicionales de las clases (archivos físicos, enlaces e
 - Únicamente se admite la subida de documentos de tipo PDF y formatos de imagen (PNG, JPEG).
 - Los nombres originales de los archivos sufren un proceso de sanitización forzosa, acortándose a un máximo de 80 caracteres y eliminando caracteres conflictivos para prevenir errores en el sistema de archivos.
 - Al eliminarse una clase, todos los materiales asociados se eliminan permanentemente en cascada.
+- La edición administrativa (`PATCH /admin/materials/:id`) mantiene inmutables `class_id` y `material_type`, rechazando campos o archivos que no correspondan al tipo original del material.
+- Al reemplazar un archivo físico, se sube primero el nuevo recurso, se actualiza el registro con bloqueo optimista sobre `file_path` y se encola el archivo anterior en `StorageCleanupService` (descartando la nueva subida si falla la transacción).
 
 ### Dependencias
 
 - `PrismaService` (para acceso a la base de datos).
 - `@nestjs/platform-express` y `multer` (para la intercepción de archivos en memoria con `memoryStorage()`).
-- `StorageModule` / `StorageService` (subida a Cloudflare R2 y eliminación de archivos).
+- `StorageModule` / `StorageService` y `StorageCleanupService` (subida a Cloudflare R2, reemplazo seguro y limpieza diferida de archivos).
 - `storageConfig` (reglas de validación de tamaño y tipos MIME admitidos).
 
 ---

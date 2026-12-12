@@ -256,3 +256,41 @@ test('getStorageImageUrl normalizes R2, relative /storage/ and legacy image path
     'http://localhost:3001/storage/legacy-cover.png',
   );
 });
+
+test('only configured loopback storage bypasses server image optimization', () => {
+  const local = createModules({
+    env: { NEXT_PUBLIC_API_URL: 'http://localhost:3001' },
+  }).load('utils/image-url');
+  for (const image of [
+    'demo.jpg',
+    '/storage/courses/demo.jpg',
+    'http://localhost:3001/storage/demo.jpg',
+  ]) {
+    assert.equal(local.isLocalStorageImage(image), true);
+  }
+  for (const image of [
+    null,
+    '',
+    'https://pub-abc.r2.dev/cover.png',
+    'http://localhost:9000/storage/demo.jpg',
+    'http://localhost:3001/admin/users',
+  ]) {
+    assert.equal(local.isLocalStorageImage(image), false);
+  }
+  const remote = createModules({
+    env: { NEXT_PUBLIC_API_URL: 'https://api.example.test' },
+  }).load('utils/image-url');
+  assert.equal(remote.isLocalStorageImage('/storage/demo.jpg'), false);
+  assert.equal(
+    remote.isLocalStorageImage('http://localhost:3001/storage/demo.jpg'),
+    false,
+  );
+  const ipv4 = createModules({
+    env: { NEXT_PUBLIC_API_URL: 'http://127.0.0.1:3001' },
+  }).load('utils/image-url');
+  assert.equal(ipv4.isLocalStorageImage('demo.jpg'), true);
+  const ipv6 = createModules({ env: { NEXT_PUBLIC_API_URL: 'http://[::1]:3001' } }).load(
+    'utils/image-url',
+  );
+  assert.equal(ipv6.isLocalStorageImage('demo.jpg'), true);
+});

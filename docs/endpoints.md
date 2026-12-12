@@ -6,6 +6,158 @@ Referencia de rutas, parámetros y respuestas de la API REST.
 
 ---
 
+## GET /admin/users
+
+### Descripción
+
+Lista usuarios registrados, incluyendo administradores y cuentas pendientes de
+verificar. No representa sesiones activas. Implementado para UOC-1.
+
+### Autenticación
+
+Requiere JWT válido mediante `Authorization: Bearer <token>` o cookie
+`access_token`, siguiendo la autenticación existente. El frontend puede consumirlo
+mediante el proxy autenticado `/api/proxy/admin/users`.
+
+### Roles permitidos
+
+Solo `ADMIN`.
+
+### Parámetros de consulta (Query)
+
+| Parámetro | Tipo    | Requerido | Descripción                                                                                                                                                  |
+| --------- | ------- | --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| page      | integer | No        | Página desde `1`, por defecto `1`, máximo `21474836` para evitar desbordamientos del desplazamiento en Prisma.                                               |
+| limit     | integer | No        | Registros por página: entre `1` y `100`, por defecto `10`.                                                                                                   |
+| search    | string  | No        | Hasta 100 caracteres tras recortar espacios externos. Busca por nombre, apellido, username o correo, sin distinguir mayúsculas. Vacío equivale a no filtrar. |
+
+Los parámetros desconocidos, repetidos como arreglos o con tipos y valores
+inválidos se rechazan con `400`. `page` y `limit` deben ser enteros.
+
+### Respuesta 200
+
+```json
+{
+  "data": [
+    {
+      "user_id": 7,
+      "name": "Gabriel",
+      "last_name": "Eustaquio",
+      "username": "gabriel",
+      "email": "gabriel@example.com",
+      "email_verified": true,
+      "register_date": "2026-11-26T12:00:00.000Z",
+      "role": { "role_id": 2, "role_name": "USER" }
+    }
+  ],
+  "total": 1,
+  "page": 1,
+  "limit": 10,
+  "totalPages": 1
+}
+```
+
+`total` cuenta los usuarios que coinciden con la búsqueda, no solo los de la
+página. Orden estable por `register_date` descendente y después `user_id`
+descendente. Sin coincidencias devuelve `data: []`, `total: 0` y `totalPages: 0`.
+Una página fuera de rango devuelve `data: []`, manteniendo el total y la página
+solicitada.
+
+La consulta selecciona exclusivamente los campos mostrados: no lee ni devuelve
+`password`, tokens de verificación ni relaciones con datos sensibles.
+
+### Errores
+
+| Código | Motivo                                           |
+| ------ | ------------------------------------------------ |
+| 400    | Parámetros de consulta inválidos o desconocidos. |
+| 401    | JWT ausente, inválido o expirado.                |
+| 403    | Sesión válida sin rol `ADMIN`.                   |
+
+### Requerimientos relacionados
+
+- UOC-1: módulo de usuarios y listado administrativo paginado.
+
+---
+
+## GET /admin/users/:id
+
+### Descripción
+
+Consulta el perfil de un usuario registrado, su rol y su historial de cursos
+visitados. Implementado para UOC-4; no consulta sesiones activas ni modifica datos.
+
+### Autenticación
+
+Requiere JWT válido mediante `Authorization: Bearer <token>` o cookie
+`access_token`. Desde el frontend se puede usar el proxy autenticado
+`/api/proxy/admin/users/:id`.
+
+### Roles permitidos
+
+Solo `ADMIN`, incluso si quien consulta solicita su propio perfil.
+
+### Parámetros de ruta
+
+| Parámetro | Tipo    | Requerido | Descripción                                                                                |
+| --------- | ------- | --------- | ------------------------------------------------------------------------------------------ |
+| id        | integer | Sí        | Identificador `user_id`, entre `1` y `2147483647` (rango positivo de `Int` en PostgreSQL). |
+
+### Respuesta 200
+
+```json
+{
+  "user_id": 7,
+  "name": "Gabriel",
+  "last_name": "Eustaquio",
+  "username": "gabriel",
+  "email": "gabriel@example.com",
+  "email_verified": true,
+  "email_verified_at": "2026-11-25T12:00:00.000Z",
+  "register_date": "2026-11-24T12:00:00.000Z",
+  "role": { "role_id": 2, "role_name": "USER" },
+  "visited_courses": [
+    {
+      "course_id": 3,
+      "start_date": "2026-11-25T13:00:00.000Z",
+      "last_visit_date": "2026-11-26T12:00:00.000Z",
+      "course": {
+        "course_id": 3,
+        "name": "Algoritmia",
+        "course_code": "ALG-001",
+        "url_image": "courses/algoritmia.png",
+        "description": "Curso de algoritmos",
+        "teacher": { "name": "Docente", "last_name": "Prueba" }
+      }
+    }
+  ]
+}
+```
+
+El perfil incluye únicamente los campos del ejemplo. Las contraseñas, los tokens
+de verificación y sus hashes quedan excluidos mediante selección explícita de
+campos en Prisma, también en las relaciones anidadas.
+
+`visited_courses` contiene los cursos visitados por el usuario solicitado y se
+ordena por `last_visit_date` descendente, con `course_id` descendente como desempate.
+Devuelve un arreglo vacío si no tiene visitas. `email_verified_at` puede ser `null`.
+Las fechas se serializan en formato ISO 8601.
+
+### Errores
+
+| Código | Motivo                                                           |
+| ------ | ---------------------------------------------------------------- |
+| 400    | Identificador no entero, menor que 1 o fuera del rango admitido. |
+| 401    | JWT ausente, inválido o expirado.                                |
+| 403    | Sesión válida sin rol `ADMIN`.                                   |
+| 404    | No existe un usuario con ese ID (`Usuario no encontrado`).       |
+
+### Requerimientos relacionados
+
+- UOC-4: consulta administrativa del detalle de un usuario por ID.
+
+---
+
 ## GET /courses
 
 ### Descripción
@@ -558,6 +710,53 @@ Material de tipo referencia creado.
 ### Requerimientos relacionados
 
 - RF-18.2
+
+## PATCH /admin/materials/:id
+
+### Descripción
+
+Actualiza parcialmente los metadatos de un material existente o reemplaza su archivo físico en el almacenamiento (Cloudflare R2 o disco local).
+
+### Autenticación
+
+Requerida.
+
+### Roles permitidos
+
+Administrador.
+
+### Parámetros de ruta
+
+| Parámetro | Tipo   | Requerido | Descripción      |
+| --------- | ------ | --------- | ---------------- |
+| id        | number | Sí        | ID del material. |
+
+### Body (`application/json` o `multipart/form-data`)
+
+Debe enviarse al menos un campo o archivo compatible con el `material_type` original del registro:
+
+| Campo             | Tipo   | Requerido | Descripción                                                              |
+| ----------------- | ------ | --------- | ------------------------------------------------------------------------ |
+| filename          | string | No        | Nuevo nombre descriptivo del material (máx. 150 caracteres).             |
+| url_link          | string | No        | Nuevo enlace HTTPS externo (máx. 500 caracteres, solo tipo `link`).      |
+| written_reference | string | No        | Nuevo texto de referencia (máx. 1000 caracteres, solo tipo `reference`). |
+| file              | binary | No        | Nuevo archivo binario PDF, PNG o JPEG hasta 5MB (solo tipo `file`).      |
+
+### Respuesta 200
+
+Material actualizado.
+
+### Errores
+
+| Código | Caso                                                                                        |
+| ------ | ------------------------------------------------------------------------------------------- |
+| 400    | ID no numérico, body vacío, campos incompatibles con `material_type` o archivo no permitido |
+| 404    | Material no encontrado (NotFoundException)                                                  |
+| 409    | El material cambió o fue eliminado concurrentemente durante el reemplazo del archivo        |
+
+### Requerimientos relacionados
+
+- RF-18.3
 
 ## DELETE /admin/materials/:id
 
@@ -1374,3 +1573,356 @@ Stream del archivo binario.
 ### Requerimientos relacionados
 
 - RF-12.11
+
+---
+
+## GET /categories
+
+### Descripción
+
+Lista todas las categorías disponibles para el uso general de estudiantes y selectores.
+
+### Autenticación
+
+No requiere autenticación.
+
+### Roles permitidos
+
+Público / Estudiantes.
+
+### Query params
+
+Ninguno.
+
+### Body
+
+Ninguno.
+
+### Respuesta 200
+
+Arreglo de categorías ordenadas alfabéticamente por nombre.
+
+```json
+[
+  {
+    "category_id": 1,
+    "name": "Ciencias de la Computación",
+    "description": "Cursos relacionados con programación y algoritmos",
+    "creation_date": "2026-11-24T21:00:00.000Z"
+  }
+]
+```
+
+### Requerimientos relacionados
+
+- UOC-7
+
+---
+
+## GET /admin/categories
+
+### Descripción
+
+Lista paginada de categorías para administración, con búsqueda opcional por nombre y conteo de cursos asociados.
+
+### Autenticación
+
+Requerida. Header `Authorization: Bearer <token>` (JWT).
+
+### Roles permitidos
+
+`ADMIN`.
+
+### Parámetros de consulta (Query)
+
+| Parámetro | Tipo   | Requerido | Descripción                                                 |
+| --------- | ------ | --------- | ----------------------------------------------------------- |
+| page      | number | No        | Número de página (por defecto `1`, mínimo `1`).             |
+| limit     | number | No        | Cantidad por página (por defecto `10`, entre `1` y `50`).   |
+| q         | string | No        | Búsqueda insensible a mayúsculas por nombre de la categoría. |
+
+### Body
+
+Ninguno.
+
+### Respuesta 200
+
+Objeto paginado con `data`, `total`, `page`, `limit` y `totalPages`.
+
+```json
+{
+  "data": [
+    {
+      "category_id": 1,
+      "name": "Ciencias de la Computación",
+      "description": "Cursos relacionados con programación y algoritmos",
+      "creation_date": "2026-11-24T21:00:00.000Z",
+      "_count": {
+        "courses": 5
+      }
+    }
+  ],
+  "total": 1,
+  "page": 1,
+  "limit": 10,
+  "totalPages": 1
+}
+```
+
+### Errores posibles
+
+| Código | Caso                     |
+| ------ | ------------------------ |
+| 401    | Token ausente o inválido |
+| 403    | Rol no autorizado        |
+
+### Requerimientos relacionados
+
+- UOC-7
+
+---
+
+## POST /admin/categories
+
+### Descripción
+
+Crea una nueva categoría.
+
+### Autenticación
+
+Requerida. Header `Authorization: Bearer <token>` (JWT).
+
+### Roles permitidos
+
+`ADMIN`.
+
+### Body (`application/json`)
+
+| Campo       | Tipo   | Requerido | Restricciones                             |
+| ----------- | ------ | --------- | ----------------------------------------- |
+| name        | string | Sí        | No vacío, máximo 100 caracteres, único    |
+| description | string | Sí        | No vacío                                  |
+
+```json
+{
+  "name": "Matemáticas Discretas",
+  "description": "Fundamentos lógicos y matemáticos para computación"
+}
+```
+
+### Respuesta 201
+
+Objeto de la categoría creada.
+
+```json
+{
+  "category_id": 2,
+  "name": "Matemáticas Discretas",
+  "description": "Fundamentos lógicos y matemáticos para computación",
+  "creation_date": "2026-11-24T21:00:00.000Z"
+}
+```
+
+### Errores posibles
+
+| Código | Caso                                                     |
+| ------ | -------------------------------------------------------- |
+| 400    | Datos inválidos (campos vacíos o exceden longitud)       |
+| 401    | Token ausente o inválido                                 |
+| 403    | Rol no autorizado                                        |
+| 409    | Ya existe una categoría con ese nombre                   |
+
+### Requerimientos relacionados
+
+- UOC-7
+
+---
+
+## DELETE /admin/categories/:id
+
+### Descripción
+
+Elimina una categoría sin afectar ni eliminar los cursos existentes asociados a ella.
+
+### Autenticación
+
+Requerida. Header `Authorization: Bearer <token>` (JWT).
+
+### Roles permitidos
+
+`ADMIN`.
+
+### Parámetros de ruta
+
+| Parámetro | Tipo   | Requerido | Descripción                     |
+| --------- | ------ | --------- | ------------------------------- |
+| id        | number | Sí        | Identificador de la categoría   |
+
+### Body
+
+Ninguno.
+
+### Respuesta 200
+
+Datos de la categoría eliminada.
+
+```json
+{
+  "category_id": 2,
+  "name": "Matemáticas Discretas",
+  "description": "Fundamentos lógicos y matemáticos para computación",
+  "creation_date": "2026-11-24T21:00:00.000Z"
+}
+```
+
+### Errores posibles
+
+| Código | Caso                                   |
+| ------ | -------------------------------------- |
+| 401    | Token ausente o inválido               |
+| 403    | Rol no autorizado                      |
+| 404    | La categoría especificada no existe    |
+
+### Requerimientos relacionados
+
+- UOC-7
+
+---
+
+## GET /admin/categories/:id
+
+### Descripción
+
+Obtiene el detalle de una categoría específica incluyendo el listado de sus cursos asociados.
+
+### Autenticación
+
+Requerida. Header `Authorization: Bearer <token>` (JWT).
+
+### Roles permitidos
+
+`ADMIN`.
+
+### Parámetros de ruta
+
+| Parámetro | Tipo   | Requerido | Descripción                     |
+| --------- | ------ | --------- | ------------------------------- |
+| id        | number | Sí        | Identificador de la categoría   |
+
+### Query params
+
+Ninguno.
+
+### Body
+
+Ninguno.
+
+### Respuesta 200
+
+Detalle de la categoría con sus cursos asociados ordenados por fecha de creación descendente.
+
+```json
+{
+  "category_id": 1,
+  "name": "Ciencias de la Computación",
+  "description": "Cursos relacionados con programación y algoritmos",
+  "creation_date": "2026-11-24T21:00:00.000Z",
+  "courses": [
+    {
+      "course_id": 10,
+      "name": "Estructuras de Datos",
+      "course_code": "CS102",
+      "url_image": "1732485600-cs102.png",
+      "description": "Introducción a listas, árboles y grafos"
+    }
+  ]
+}
+```
+
+### Errores posibles
+
+| Código | Caso                                   |
+| ------ | -------------------------------------- |
+| 401    | Token ausente o inválido               |
+| 403    | Rol no autorizado                      |
+| 404    | La categoría especificada no existe    |
+
+### Requerimientos relacionados
+
+- UOC-8
+
+---
+
+## PATCH /admin/categories/:id
+
+### Descripción
+
+Actualiza el nombre, la descripción o la lista de cursos asociados de una categoría.
+
+### Autenticación
+
+Requerida. Header `Authorization: Bearer <token>` (JWT).
+
+### Roles permitidos
+
+`ADMIN`.
+
+### Parámetros de ruta
+
+| Parámetro | Tipo   | Requerido | Descripción                     |
+| --------- | ------ | --------- | ------------------------------- |
+| id        | number | Sí        | Identificador de la categoría   |
+
+### Body (`application/json`)
+
+Todos los campos son opcionales.
+
+| Campo        | Tipo     | Requerido | Restricciones                             |
+| ------------ | -------- | --------- | ----------------------------------------- |
+| name         | string   | No        | Máximo 100 caracteres, único              |
+| description  | string   | No        | Cadena de texto                           |
+| course_ids   | number[] | No        | Arreglo con los IDs de los cursos a fijar |
+
+```json
+{
+  "name": "Ciencias de la Computación Avanzada",
+  "course_ids": [10, 15, 22]
+}
+```
+
+### Respuesta 200
+
+Categoría actualizada con el nuevo conjunto de cursos asociados.
+
+```json
+{
+  "category_id": 1,
+  "name": "Ciencias de la Computación Avanzada",
+  "description": "Cursos relacionados con programación y algoritmos",
+  "creation_date": "2026-11-24T21:00:00.000Z",
+  "courses": [
+    {
+      "course_id": 10,
+      "name": "Estructuras de Datos",
+      "course_code": "CS102",
+      "url_image": "1732485600-cs102.png",
+      "description": "Introducción a listas, árboles y grafos"
+    }
+  ]
+}
+```
+
+### Errores posibles
+
+| Código | Caso                                                     |
+| ------ | -------------------------------------------------------- |
+| 400    | Datos inválidos (exceden longitud o tipos erróneos)      |
+| 401    | Token ausente o inválido                                 |
+| 403    | Rol no autorizado                                        |
+| 404    | La categoría especificada no existe                      |
+| 409    | Ya existe otra categoría con ese nombre                  |
+
+### Requerimientos relacionados
+
+- UOC-8
+

@@ -71,15 +71,77 @@ El proyecto sigue una arquitectura modular y separada por responsabilidades:
 | `/admin/login`                              | Inicio de sesión de administrador                                                                                                     |
 | `/admin/cursos/[courseId]`                  | Panel administrativo. Formulario de edición de detalles de un curso (gestiona imagen, datos básicos y campo opcional `url_trikaweb`). |
 | `/admin/cursos`                             | Listado/gestión de cursos                                                                                                             |
+| `/admin/categorias`                         | Listado y administración de categorías con buscador, tabla paginada y modal de creación                                               |
+| `/admin/categorias/[categoryId]`            | Detalle de categoría, edición de ficha y gestión de cursos asignados / disponibles                                                    |
 | `/admin/cursos/[courseId]/clases/[classId]` | Edición de clase                                                                                                                      |
 | `/admin/clases`                             | Gestión de clases                                                                                                                     |
 | `/admin/materiales`                         | Gestión de materiales                                                                                                                 |
 
 El acceso a `/admin/*` (excepto `/admin/login`) está protegido por `middleware.ts`.
 
+### Administración de usuarios (UOC-5)
+
+- `/admin/usuarios` muestra el listado de usuarios registrados y aparece debajo
+  de Materiales en `AdminSidebar`. La sección activa se identifica visualmente y
+  mediante `aria-current`.
+- `services/users.service.ts` consume `GET /admin/users` mediante `apiFetch` y el
+  proxy autenticado. Los tipos del contrato están en `interfaces/user.interface.ts`.
+- La tarjeta superior cuenta todos los usuarios mediante una consulta sin filtro,
+  independiente de la búsqueda. El listado muestra username, correo, nombre completo,
+  rol, verificación y fecha de registro.
+- La búsqueda espera 300 ms antes de consultar; cambiar búsqueda o tamaño de página
+  vuelve a la página 1. El selector permite 10 o 15 registros y la navegación numérica
+  muestra un conjunto acotado de páginas para evitar desbordamientos.
+- Al cambiar de consulta se cancelan peticiones anteriores y se ignoran respuestas
+  obsoletas. Carga, lista vacía y error son estados separados, con opción de reintento.
+- Las cadenas largas se ajustan dentro de las celdas. En móvil, solo la tabla conserva
+  desplazamiento horizontal; los controles se distribuyen en varias líneas.
+- Cada botón Gestionar enlaza a `/admin/usuarios/[userId]`; la pantalla individual
+  se implementa por separado en UOC-6.
+
+Comprobación manual: abrir con sesión de administrador, buscar por nombre, usuario
+o correo; navegar entre páginas; alternar 10/15 registros y comprobar que vuelve
+a la primera página. Revisar el total global mientras se filtra, resultados vacíos,
+fallos de sesión y reintento. Probar cadenas largas y la navegación móvil.
+
+Pruebas del contrato HTTP en `tests/users.test.mjs`: proxy autenticado, búsqueda
+codificada, paginación, total independiente, resultados vacíos y errores.
+
+### Detalle de usuario (UOC-6)
+
+- `/admin/usuarios/[userId]` presenta una ficha de consulta a pantalla completa,
+  dentro del panel administrativo, con botón superior para volver al listado.
+- Muestra nombre y apellido, username, correo, rol, verificación y fecha de registro.
+  Los campos se renderizan explícitamente: no muestra contraseñas ni tokens.
+- Consume `GET /admin/users/:id` de UOC-4 mediante `getAdminUser` en
+  `services/users.service.ts`. El contrato está en `AdminUserDetail`.
+- La tabla de cursos visitados mantiene el orden de última visita recibido del
+  backend y muestra curso, código, docente, primera y última visita, con enlace
+  para consultar el curso. Sin visitas muestra un estado vacío.
+- Distingue carga, perfil inexistente (404 o ID inválido), permisos/sesión y otros
+  errores, ofreciendo reintento en los errores de consulta. La URL solo admite IDs
+  enteros positivos dentro del rango de PostgreSQL antes de hacer la petición.
+- Cambiar de usuario reinicia el estado y cancela la consulta anterior; evita
+  mostrar el perfil previo mientras carga la nueva ruta.
+- Los textos extensos saltan de línea. En móvil el desplazamiento horizontal
+  queda dentro de la tabla del historial.
+
+Comprobación manual: entrar desde Gestionar, comprobar ficha y cursos visitados,
+volver al listado; probar usuario sin visitas y verificación pendiente, ID
+inexistente y no numérico, errores y reintento. Revisar a 375, 1024 y 1440 px con
+nombres y correos largos. Las pruebas de `tests/users.test.mjs` cubren el contrato
+del detalle, autenticación, IDs inválidos, 404 y propagación de errores.
+
 ---
 
 ## Apariencia y contenido de cursos
+
+Las imágenes del almacenamiento local configurado en `localhost`, `127.0.0.1`
+o `[::1]` se cargan directamente en el navegador, incluso al probar un build de
+producción local: el optimizador de Next.js rechaza IPs privadas. La utilidad
+`isLocalStorageImage()` limita este comportamiento al origen configurado en
+`NEXT_PUBLIC_API_URL` y a `/storage/`. Las imágenes remotas de R2 y otros orígenes
+públicos mantienen la optimización. No se habilita `dangerouslyAllowLocalIP`.
 
 - La paleta oscura se fija en `app/globals.css`, incluyendo `color-scheme: dark`
   para controles nativos. Los colores no dependen de `prefers-color-scheme` ni
@@ -275,22 +337,62 @@ Ver `apps/frontend/.env.example`.
 
 **Verificación** — Usuario abre `/verificar-email?token=...` → `POST /api/auth/verify-email` → éxito redirige a `/login?verified=true`; error muestra formulario de reenvío.
 
-**Login usuario** — Acepta correo o username. Si `403` con `EMAIL_NOT_VERIFIED`, muestra reenvío. Éxito: `USER` → `/dashboard`, `ADMIN` → `/admin/cursos`.
+**Login usuario** — Acepta correo o username. Si `403` con `EMAIL_NOT_VERIFIED`, muestra reenvío. Tanto `USER` como `ADMIN` entran a `/dashboard`, la vista inicial de cursos visitados.
 
-**Login admin** — `/admin/login` → `/api/auth/admin/login` → `/admin/cursos`. Enlace oculto en el © del footer.
+**Login admin** — `/admin/login` → `/api/auth/admin/login` → `/dashboard`.
+Guarda también el nombre para el saludo inicial. Este formulario conserva la
+validación de credenciales administrativas, pero no abre gestión automáticamente.
+El enlace al login administrativo permanece en el © del footer.
 
 **Logout** — `LogoutButton` → `auth.service.ts` → borra cookie mediante el handler;
 tras éxito limpia el nombre de `localStorage` con `user-session.ts` → `/`.
 
 **Google OAuth (Federado)** — Botón en `/login` y `/registro` → redirige a backend `${NEXT_PUBLIC_API_URL}/auth/google` → retorno a `/auth/google/callback?token=...` valida firma de JWT, emite cookie `access_token` y redirige a `/dashboard` (o `/admin/cursos`). Si hay error redirige a `/login?error=google_auth_failed`.
 
-**Middleware** — Protege `/admin/*` (JWT + rol `ADMIN`). `/dashboard` comprueba sesión en cliente con `/api/auth/session`.
+**Middleware** — Protege `/admin/*` (JWT + rol `ADMIN`) y permite `/dashboard` a
+ambos roles con JWT válido. Las cookies ausentes o vencidas requieren login.
+La página `/dashboard` comprueba además sesión en cliente con `/api/auth/session`.
 
 ### Navegación
 
-- **`components/header/header.tsx`** — Detecta cookie en servidor.
-- **`components/header/navigation.tsx`** — “Iniciar Sesión” o `LogoutButton`.
-- **`app/dashboard/page.tsx`** — Requiere sesión USER; consulta `getSession()` y carga cursos con `getStudentDashboard()`.
+- **`components/header/header.tsx`** — Valida el JWT en servidor y comparte solo
+  el estado autenticado y la condición de administrador con el menú.
+- **`components/header/navigation.tsx`** — Muestra login/logout y, solo para
+  `ADMIN`, “Ir al dashboard administrativo” hacia `/admin/cursos`. Dentro del
+  panel ese botón cambia a “Volver a la vista inicial” hacia `/dashboard`.
+  La misma navegación está disponible en el menú móvil; el menú horizontal se
+  muestra desde 1280 px para que el texto del botón no desborde el encabezado.
+- **`components/admin/AdminSidebar.tsx`** — Incluye también un acceso de regreso
+  a `/dashboard`, sin cerrar sesión ni modificar el rol.
+- **`app/dashboard/page.tsx`** — Admite `USER` y `ADMIN`; consulta `getSession()`
+  y carga los cursos visitados de la misma cuenta con `getStudentDashboard()`.
+- **`app/page.tsx`, `/login`, `/registro` y `/admin/login`** — Las sesiones de
+  administrador siguen el mismo destino inicial `/dashboard`. El acceso a la
+  gestión es una navegación explícita, sin cambiar permisos ni emitir otro JWT.
+
+### Comprobación de la vista inicial del administrador
+
+1. Iniciar sesión con `ADMIN` en `/login` y en `/admin/login`: ambos deben abrir
+   `/dashboard`, mostrar el saludo y permitir acceder al catálogo y a clases.
+2. Pulsar “Ir al dashboard administrativo”, abrir una sección de gestión y
+   regresar con “Volver a la vista inicial”. La cuenta debe seguir autenticada
+   como `ADMIN` y conservar el acceso a gestión.
+3. Repetir el recorrido desde el menú móvil y comprobar que no haya desbordamiento
+   en el navbar ni redirecciones en bucle al regresar a `/dashboard` o `/`.
+4. Repetir con `USER`: no debe aparecer el botón administrativo; acceder
+   directamente a `/admin/cursos` debe seguir requiriendo credenciales de admin.
+5. Sin sesión o con cookie vencida, `/dashboard` debe pedir login y el navbar
+   no debe mostrar opciones autenticadas. Las pruebas `tests/access.test.mjs`
+   cubren la protección de rutas y la entrada compartida de ambos roles.
+
+Validación realizada: 28 pruebas del frontend, TypeScript, ESLint y build de
+producción con Webpack correctos. En Chrome con backend local se comprobaron los
+dos formularios de login del admin, acceso a clases e historial propio, ida y
+vuelta entre vistas conservando `ADMIN`, redirecciones desde `/`, `/login`,
+`/registro` y `/admin/login`, y navegación a 375, 768, 1024, 1280, 1440 y 1536 px.
+También se verificó que `USER` no ve el acceso administrativo y recibe rechazo
+al intentar abrir gestión, y que una cookie realmente vencida muestra navegación
+de invitado y exige login.
 
 ### Validación de la separación de servicios
 
