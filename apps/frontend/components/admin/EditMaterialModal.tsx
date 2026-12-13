@@ -34,11 +34,22 @@ interface EditMaterialModalProps {
   onSaved: (updated: AdminMaterial) => void;
 }
 
+type EditableFieldKey = 'name' | 'url' | 'reference' | 'file';
+
 const TYPE_META: Record<MaterialType, { label: string; Icon: React.ElementType }> = {
   file: { label: 'Archivo PDF/Imagen', Icon: FileText },
   link: { label: 'Enlace externo', Icon: LinkIcon },
   reference: { label: 'Referencia escrita', Icon: BookOpen },
 };
+
+const FOCUSABLE_SELECTOR = [
+  'a[href]',
+  'button:not([disabled])',
+  'input:not([disabled])',
+  'select:not([disabled])',
+  'textarea:not([disabled])',
+  '[tabindex]:not([tabindex="-1"])',
+].join(', ');
 
 /**
  * Modal for editing an existing material's display name and type-specific content
@@ -74,16 +85,76 @@ function EditMaterialModalContent({
   const [url, setUrl] = useState(material.url ?? '');
   const [reference, setReference] = useState(material.reference ?? '');
   const [file, setFile] = useState<File | null>(null);
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const nameInputRef = useRef<HTMLInputElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const previousFocusRef = useRef<HTMLElement | null>(null);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [isSubmitting, setIsSubmitting] = useState(false);
+
+  /** Clears a single field validation error without disturbing unrelated field errors. */
+  const clearFieldError = (field: EditableFieldKey) => {
+    setErrors((prev) => {
+      if (!prev[field]) return prev;
+      const next = { ...prev };
+      delete next[field];
+      return next;
+    });
+  };
+
+  useEffect(() => {
+    previousFocusRef.current =
+      document.activeElement instanceof HTMLElement ? document.activeElement : null;
+
+    const initialTarget = nameInputRef.current ?? dialogRef.current;
+    initialTarget?.focus();
+
+    return () => {
+      if (previousFocusRef.current && previousFocusRef.current.isConnected) {
+        previousFocusRef.current.focus();
+      }
+    };
+  }, []);
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape' && !isSubmitting) {
+        e.preventDefault();
+        e.stopPropagation();
         onClose();
+        return;
+      }
+
+      if (e.key !== 'Tab') return;
+
+      const container = dialogRef.current;
+      if (!container) return;
+
+      const focusable = Array.from(
+        container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR),
+      );
+      if (focusable.length === 0) {
+        e.preventDefault();
+        container.focus();
+        return;
+      }
+
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      const active = document.activeElement as HTMLElement | null;
+      const isInside = active ? container.contains(active) : false;
+
+      if (e.shiftKey) {
+        if (!isInside || active === first) {
+          e.preventDefault();
+          last.focus();
+        }
+      } else if (!isInside || active === last) {
+        e.preventDefault();
+        first.focus();
       }
     };
+
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [isSubmitting, onClose]);
@@ -152,7 +223,11 @@ function EditMaterialModalContent({
       aria-modal="true"
       aria-labelledby="edit-material-title"
     >
-      <div className="w-full max-w-xl max-h-[90vh] overflow-x-hidden overflow-y-auto rounded-2xl border border-[#2B332F] bg-[#1A201D] p-6 shadow-2xl">
+      <div
+        ref={dialogRef}
+        tabIndex={-1}
+        className="w-full max-w-xl max-h-[90vh] overflow-x-hidden overflow-y-auto rounded-2xl border border-[#2B332F] bg-[#1A201D] p-6 shadow-2xl outline-none"
+      >
         <div className="flex items-start justify-between gap-4">
           <div>
             <h2 id="edit-material-title" className="text-xl font-bold text-white">
@@ -201,11 +276,15 @@ function EditMaterialModalContent({
               Nombre del material
             </label>
             <input
+              ref={nameInputRef}
               type="text"
               id="edit-material-name"
               maxLength={MATERIAL_LIMITS.filename}
               value={name}
-              onChange={(e) => setName(e.target.value)}
+              onChange={(e) => {
+                setName(e.target.value);
+                clearFieldError('name');
+              }}
               className="h-11 w-full rounded-[10px] border border-[#2B332F] bg-[#131716] px-4 text-sm text-white outline-none focus:border-[#157347] focus:ring-2 focus:ring-[#157347]/20"
             />
             <p className="mt-1 text-right text-xs text-white/40">
@@ -228,7 +307,10 @@ function EditMaterialModalContent({
                 maxLength={MATERIAL_LIMITS.url_link}
                 placeholder="https://ejemplo.com"
                 value={url}
-                onChange={(e) => setUrl(e.target.value)}
+                onChange={(e) => {
+                  setUrl(e.target.value);
+                  clearFieldError('url');
+                }}
                 className="h-11 w-full rounded-[10px] border border-[#2B332F] bg-[#131716] px-4 text-sm text-white outline-none focus:border-[#157347] focus:ring-2 focus:ring-[#157347]/20"
               />
               {errors.url && <p className="mt-1 text-xs text-red-400">{errors.url}</p>}
@@ -248,7 +330,10 @@ function EditMaterialModalContent({
                 maxLength={MATERIAL_LIMITS.written_reference}
                 rows={4}
                 value={reference}
-                onChange={(e) => setReference(e.target.value)}
+                onChange={(e) => {
+                  setReference(e.target.value);
+                  clearFieldError('reference');
+                }}
                 className="w-full rounded-[10px] border border-[#2B332F] bg-[#131716] p-4 text-sm text-white outline-none focus:border-[#157347] focus:ring-2 focus:ring-[#157347]/20 resize-none"
               />
               <p className="mt-1 text-right text-xs text-white/40">
@@ -298,12 +383,15 @@ function EditMaterialModalContent({
                     type="file"
                     id="edit-material-file"
                     accept=".pdf,.png,.jpg,.jpeg,application/pdf,image/png,image/jpeg"
-                    onChange={(e) => setFile(e.target.files?.[0] ?? null)}
-                    className="sr-only"
+                    onChange={(e) => {
+                      setFile(e.target.files?.[0] ?? null);
+                      clearFieldError('file');
+                    }}
+                    className="sr-only peer"
                   />
                   <label
                     htmlFor="edit-material-file"
-                    className="inline-flex cursor-pointer items-center gap-2 rounded-[10px] border border-[#2B332F] bg-[#131716] px-4 py-2.5 text-sm font-medium text-white transition-colors hover:border-[#157347] hover:bg-white/5"
+                    className="inline-flex cursor-pointer items-center gap-2 rounded-[10px] border border-[#2B332F] bg-[#131716] px-4 py-2.5 text-sm font-medium text-white transition-colors hover:border-[#157347] hover:bg-white/5 peer-focus-visible:border-[#157347] peer-focus-visible:ring-2 peer-focus-visible:ring-[#157347]/30"
                   >
                     <Upload className="w-4 h-4 text-[#13A47D]" />
                     Seleccionar nuevo archivo
@@ -317,6 +405,7 @@ function EditMaterialModalContent({
                         type="button"
                         onClick={() => {
                           setFile(null);
+                          clearFieldError('file');
                           if (fileInputRef.current) {
                             fileInputRef.current.value = '';
                           }

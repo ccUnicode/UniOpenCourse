@@ -63,6 +63,7 @@ export default function AdminCourseDetailPage() {
   const [selectedCoverPreview, setSelectedCoverPreview] = useState<string | null>(null);
   const [failedCoverSrc, setFailedCoverSrc] = useState<string | null>(null);
   const coverObjectUrlRef = useRef<string | null>(null);
+  const selectedCoverFileRef = useRef<File | null>(null);
   const coverInputRef = useRef<HTMLInputElement>(null);
 
   const updateSelectedCover = (nextFile: File | null) => {
@@ -72,6 +73,8 @@ export default function AdminCourseDetailPage() {
     }
     const nextPreview = nextFile ? URL.createObjectURL(nextFile) : null;
     coverObjectUrlRef.current = nextPreview;
+    selectedCoverFileRef.current = nextFile;
+    setFailedCoverSrc(null);
     setSelectedCoverPreview(nextPreview);
     setCourseFormData((prev) => ({ ...prev, file: nextFile }));
   };
@@ -103,36 +106,48 @@ export default function AdminCourseDetailPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [courseId]);
 
-  const loadData = async () => {
-    setIsLoading(true);
+  const loadData = async (options: { preserveFormDraft?: boolean } = {}) => {
+    const { preserveFormDraft = false } = options;
+    if (!preserveFormDraft) {
+      setIsLoading(true);
+    }
     try {
       const [courseData, classesData] = await Promise.all([
         fetchCourse(courseId),
         fetchClasses(courseId),
       ]);
       setCourseInfo(courseData);
-      // teacher comes as { name, last_name } from the backend
-      const teacherData = (
-        courseData as unknown as { teacher?: { name: string; last_name: string } }
-      ).teacher;
-      setCourseFormData({
-        name: courseData.name,
-        course_code: courseData.course_code,
-        description: courseData.description || '',
-        url_trikaweb: courseData.url_trikaweb || '',
-        teacher_name: teacherData?.name || '',
-        teacher_last_name: teacherData?.last_name || '',
-        file: null,
-      });
+      if (!preserveFormDraft) {
+        // teacher comes as { name, last_name } from the backend
+        const teacherData = (
+          courseData as unknown as { teacher?: { name: string; last_name: string } }
+        ).teacher;
+        updateSelectedCover(null);
+        if (coverInputRef.current) {
+          coverInputRef.current.value = '';
+        }
+        setCourseFormData({
+          name: courseData.name,
+          course_code: courseData.course_code,
+          description: courseData.description || '',
+          url_trikaweb: courseData.url_trikaweb || '',
+          teacher_name: teacherData?.name || '',
+          teacher_last_name: teacherData?.last_name || '',
+          file: null,
+        });
+      }
       setClasses(classesData);
     } catch (error) {
       console.error('Error loading data:', error);
     } finally {
-      setIsLoading(false);
+      if (!preserveFormDraft) {
+        setIsLoading(false);
+      }
     }
   };
 
   const handleSaveCourse = async () => {
+    const submittedFile = courseFormData.file;
     setIsSaving(true);
     setSaveError('');
     setSaveSuccess('');
@@ -148,12 +163,15 @@ export default function AdminCourseDetailPage() {
         url_trikaweb: sanitizedTrikaweb || undefined,
         teacher_name: courseFormData.teacher_name || undefined,
         teacher_last_name: courseFormData.teacher_last_name || undefined,
-        file: courseFormData.file,
+        file: submittedFile,
       } as Parameters<typeof updateCourse>[1]);
       setCourseInfo(updated);
-      updateSelectedCover(null);
-      if (coverInputRef.current) {
-        coverInputRef.current.value = '';
+      setFailedCoverSrc(null);
+      if (selectedCoverFileRef.current === submittedFile) {
+        updateSelectedCover(null);
+        if (coverInputRef.current) {
+          coverInputRef.current.value = '';
+        }
       }
       setSaveSuccess('Datos guardados exitosamente');
       setTimeout(() => setSaveSuccess(''), 3000);
@@ -173,9 +191,10 @@ export default function AdminCourseDetailPage() {
 
   const handleDelete = async () => {
     if (classToDelete) {
+      const deletedClassId = classToDelete.class_id;
       try {
-        await deleteClass(classToDelete.class_id);
-        setClasses(classes.filter((c) => c.class_id !== classToDelete.class_id));
+        await deleteClass(deletedClassId);
+        setClasses((prev) => prev.filter((c) => c.class_id !== deletedClassId));
         setIsDeleteModalOpen(false);
         setClassToDelete(null);
       } catch (error) {
@@ -206,11 +225,11 @@ export default function AdminCourseDetailPage() {
         ...(newClass.url_youtube.trim() && { url_youtube: newClass.url_youtube.trim() }),
       });
 
-      setClasses([...classes, created]);
+      setClasses((prev) => [...prev, created]);
       setIsCreateModalOpen(false);
       setNewClass({ title: '', description: '', url_youtube: '' });
       setCreateClassErrors({});
-      loadData();
+      void loadData({ preserveFormDraft: true });
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Error al crear la clase';
       setCreateClassErrors(mapClassFieldErrors(message));
@@ -452,8 +471,9 @@ export default function AdminCourseDetailPage() {
                         type="file"
                         accept="image/jpeg,image/png"
                         id="file"
+                        disabled={isSaving}
                         onChange={(e) => updateSelectedCover(e.target.files?.[0] ?? null)}
-                        className="h-11 w-full bg-[#131716] py-2 px-4 cursor-pointer text-sm text-white outline-none rounded-lg border border-[#2B332F] file:mr-3 file:rounded-md file:border-0 file:bg-[#157347] file:px-3 file:py-1 file:text-xs file:font-semibold file:text-white hover:file:bg-[#1A8A56]"
+                        className="h-11 w-full bg-[#131716] py-2 px-4 cursor-pointer text-sm text-white outline-none rounded-lg border border-[#2B332F] file:mr-3 file:rounded-md file:border-0 file:bg-[#157347] file:px-3 file:py-1 file:text-xs file:font-semibold file:text-white hover:file:bg-[#1A8A56] disabled:opacity-50 disabled:cursor-not-allowed"
                       />
                       <p className="text-xs text-white/45">
                         Formatos permitidos: PNG o JPEG (máx. 5 MB). Deja vacío para
@@ -466,13 +486,14 @@ export default function AdminCourseDetailPage() {
                           </span>
                           <button
                             type="button"
+                            disabled={isSaving}
                             onClick={() => {
                               updateSelectedCover(null);
                               if (coverInputRef.current) {
                                 coverInputRef.current.value = '';
                               }
                             }}
-                            className="text-xs text-white/50 hover:text-white underline cursor-pointer"
+                            className="text-xs text-white/50 hover:text-white underline cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                           >
                             Descartar selección
                           </button>

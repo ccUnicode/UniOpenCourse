@@ -357,3 +357,26 @@ test('YouTube thumbnail and stored material filename helpers stay pure and safe'
   assert.equal(mapped.filePath, 'https://storage.example.test/materials/separata-9.pdf');
   assert.equal(state.calls.length, before);
 });
+
+test('getAdminMaterials distinguishes refresh failures from an empty material list', async () => {
+  const emptyState = createModules({
+    respond: () => Response.json({ data: [], total: 0, totalPages: 1 }),
+  });
+  const emptyResult = await emptyState
+    .load('services/materials.service')
+    .getAdminMaterials('', 1, 10);
+  assert.equal(emptyResult.data.length, 0);
+  assert.equal(emptyResult.total, 0);
+  assert.equal(emptyResult.totalPages, 1);
+  assert.equal(emptyResult.error, undefined);
+
+  const failedState = createModules({
+    respond: () => Response.json({ message: 'Upstream timeout' }, { status: 503 }),
+  });
+  const failedResult = await failedState
+    .load('services/materials.service')
+    .getAdminMaterials('', 1, 10);
+  assert.equal(failedResult.data.length, 0);
+  assert.equal(typeof failedResult.error, 'string');
+  assert.ok(failedResult.error.length > 0);
+});

@@ -44,6 +44,7 @@ import type {
 export default function AdminMaterialsPage() {
   const [materials, setMaterials] = useState<Material[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+  const [refreshError, setRefreshError] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
   const [typeFilter, setTypeFilter] = useState('Todos los tipos');
 
@@ -89,9 +90,16 @@ export default function AdminMaterialsPage() {
   const loadMaterials = async () => {
     setIsLoading(true);
     const result = await fetchMaterials(searchQuery, currentPage, itemsPerPage);
-    setMaterials(result.data);
-    setTotalMaterials(result.total);
-    setTotalPages(result.totalPages);
+    if (result.error) {
+      setRefreshError(
+        'No se pudo actualizar la lista de materiales. Usa "Recargar" para reintentar.',
+      );
+    } else {
+      setRefreshError('');
+      setMaterials(result.data);
+      setTotalMaterials(result.total);
+      setTotalPages(result.totalPages);
+    }
     setIsLoading(false);
   };
 
@@ -152,10 +160,11 @@ export default function AdminMaterialsPage() {
         throw new Error('Tipo de material no válido');
       }
 
-      setMaterials([...materials, newMaterial]);
+      setMaterials((prev) => [...prev, newMaterial]);
+      setTotalMaterials((prev) => prev + 1);
       setIsCreateModalOpen(false);
       resetForm();
-      loadMaterials();
+      void loadMaterials();
     } catch (error) {
       const message =
         error instanceof Error ? error.message : 'Error al crear el material';
@@ -178,14 +187,14 @@ export default function AdminMaterialsPage() {
 
   const handleDelete = async () => {
     if (materialToDelete) {
+      const deletedId = materialToDelete.material_id;
       try {
-        await deleteMaterial(materialToDelete.material_id);
-        setMaterials(
-          materials.filter((m) => m.material_id !== materialToDelete.material_id),
-        );
+        await deleteMaterial(deletedId);
+        setMaterials((prev) => prev.filter((m) => m.material_id !== deletedId));
+        setTotalMaterials((prev) => Math.max(0, prev - 1));
         setIsDeleteModalOpen(false);
         setMaterialToDelete(null);
-        loadMaterials();
+        void loadMaterials();
       } catch (error) {
         console.error('Error deleting material:', error);
       }
@@ -305,6 +314,23 @@ export default function AdminMaterialsPage() {
                 </button>
               </div>
             </div>
+
+            {refreshError && (
+              <div
+                role="alert"
+                className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-500/35 bg-amber-500/10 px-4 py-3 text-sm text-amber-300"
+              >
+                <span>{refreshError}</span>
+                <button
+                  type="button"
+                  onClick={() => void loadMaterials()}
+                  disabled={isLoading}
+                  className="text-xs font-semibold text-amber-200 underline hover:text-white disabled:opacity-50 cursor-pointer"
+                >
+                  Reintentar
+                </button>
+              </div>
+            )}
 
             {/* Tabla de materiales */}
             <div className="mt-6 overflow-hidden rounded-2xl border border-[#2B332F] bg-[#1A201D] overflow-x-auto">
@@ -441,9 +467,11 @@ export default function AdminMaterialsPage() {
                 <div className="p-8 text-center text-white/50">
                   {isLoading
                     ? 'Cargando materiales...'
-                    : totalMaterials > 0
-                      ? 'No hay materiales que coincidan con el filtro'
-                      : 'No hay materiales disponibles'}
+                    : refreshError
+                      ? 'No se pudieron cargar los materiales. Inténtalo de nuevo.'
+                      : totalMaterials > 0
+                        ? 'No hay materiales que coincidan con el filtro'
+                        : 'No hay materiales disponibles'}
                 </div>
               )}
             </div>

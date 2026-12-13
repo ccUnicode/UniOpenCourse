@@ -2,7 +2,9 @@ import { apiFetch } from '@/lib/api-client';
 import { throwApiError } from '@/lib/api-errors';
 import { handleResponse } from '@/utils/api-response';
 import type { AdminMaterial as Material, Paginated } from '@/interfaces/admin.interface';
-type FetchMaterialsResponse = Paginated<Material>;
+type FetchMaterialsResponse = Paginated<Material> & {
+  error?: string;
+};
 
 /** Loads public materials for a class, preserving not-found responses. */
 export async function getMaterialData(class_id: string) {
@@ -10,7 +12,10 @@ export async function getMaterialData(class_id: string) {
   return handleResponse(response);
 }
 
-/** Loads a filtered material page, preserving pagination and the list fallback. */
+/**
+ * Loads a filtered material page, preserving pagination metadata and flagging
+ * request failures so callers can distinguish errors from an empty response.
+ */
 export const getAdminMaterials = async (
   search: string = '',
   page: number = 1,
@@ -37,7 +42,12 @@ export const getAdminMaterials = async (
     };
   } catch (error) {
     console.error('Error fetching materials:', error);
-    return { data: [], total: 0, totalPages: 1 };
+    return {
+      data: [],
+      total: 0,
+      totalPages: 1,
+      error: error instanceof Error ? error.message : 'Error al obtener materiales',
+    };
   }
 };
 

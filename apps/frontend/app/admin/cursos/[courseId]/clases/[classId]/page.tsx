@@ -99,6 +99,7 @@ export default function AdminClassPage() {
   });
   const [classFormErrors, setClassFormErrors] = useState<Record<string, string>>({});
   const [failedThumbnailSrc, setFailedThumbnailSrc] = useState<string | null>(null);
+  const [thumbnailRetryCount, setThumbnailRetryCount] = useState(0);
 
   // Materials state
   const [materials, setMaterials] = useState<ClassMaterial[]>([]);
@@ -246,10 +247,11 @@ export default function AdminClassPage() {
 
   const handleDelete = async () => {
     if (materialToDelete) {
+      const deletedId = materialToDelete.id;
       try {
-        await deleteMaterialApi(materialToDelete.id);
+        await deleteMaterialApi(deletedId);
         // Only update local state if API confirms deletion
-        setMaterials(materials.filter((m) => m.id !== materialToDelete.id));
+        setMaterials((prev) => prev.filter((m) => m.id !== deletedId));
         setIsDeleteModalOpen(false);
         setMaterialToDelete(null);
       } catch (error) {
@@ -314,7 +316,8 @@ export default function AdminClassPage() {
         );
       }
       if (created) {
-        setMaterials([...materials, mapApiMaterial(created)]);
+        const mappedCreated = mapApiMaterial(created);
+        setMaterials((prev) => [...prev, mappedCreated]);
       }
       setIsFormModalOpen(false);
     } catch (e) {
@@ -436,12 +439,15 @@ export default function AdminClassPage() {
                       type="text"
                       maxLength={CLASS_LIMITS.url_youtube}
                       value={classFormData.url_youtube}
-                      onChange={(e) =>
-                        setClassFormData({
-                          ...classFormData,
-                          url_youtube: e.target.value,
-                        })
-                      }
+                      onChange={(e) => {
+                        const nextUrl = e.target.value;
+                        setFailedThumbnailSrc(null);
+                        setThumbnailRetryCount((prev) => prev + 1);
+                        setClassFormData((prev) => ({
+                          ...prev,
+                          url_youtube: nextUrl,
+                        }));
+                      }}
                       placeholder="https://youtube.com/watch?v=..."
                       className="h-11 w-full rounded-[10px] border border-[#2B332F] bg-[#131716] px-4 text-sm text-white outline-none focus:border-[#157347] focus:ring-2 focus:ring-[#157347]/20"
                     />
@@ -486,6 +492,7 @@ export default function AdminClassPage() {
                     {youtubeThumbnailUrl && !hasThumbnailError ? (
                       <>
                         <Image
+                          key={`${youtubeThumbnailUrl}-${thumbnailRetryCount}`}
                           src={youtubeThumbnailUrl}
                           alt={classFormData.title || 'Miniatura del video de YouTube'}
                           fill
@@ -507,6 +514,18 @@ export default function AdminClassPage() {
                               ? 'Ingresa un enlace válido de YouTube para previsualizar la miniatura.'
                               : 'Esta clase no tiene un enlace de YouTube configurado.'}
                         </span>
+                        {hasThumbnailError && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setFailedThumbnailSrc(null);
+                              setThumbnailRetryCount((prev) => prev + 1);
+                            }}
+                            className="mt-1 text-xs font-medium text-[#13A47D] hover:underline cursor-pointer"
+                          >
+                            Reintentar carga
+                          </button>
+                        )}
                       </div>
                     )}
                   </div>
