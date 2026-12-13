@@ -12,6 +12,7 @@ import { AuthModule } from './auth/auth.module';
 import { MaterialsModule } from './materials/materials.module';
 import { GlobalSearcherModule } from './global-searcher/global-searcher.module';
 import { CategoriesModule } from './categories/categories.module';
+import { UsersModule } from './users/users.module';
 import { StorageModule } from './storage/storage.module';
 
 @Module({
@@ -46,6 +47,7 @@ import { StorageModule } from './storage/storage.module';
     AuthModule,
     GlobalSearcherModule,
     CategoriesModule,
+    UsersModule,
   ],
   controllers: [AppController],
   providers: [AppService],

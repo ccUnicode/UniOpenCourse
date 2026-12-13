@@ -8,7 +8,7 @@ import { verifyAccessToken } from '@/lib/jwt';
 
 export const dynamic = 'force-dynamic';
 
-/** Landing page that redirects authenticated users to their corresponding panel */
+/** Authenticated users share the student landing page, including administrators. */
 export default async function Home() {
   const cookieStore = await cookies();
   const token = cookieStore.get('access_token')?.value;
@@ -23,7 +23,7 @@ export default async function Home() {
     }
 
     if (role) {
-      redirect(role === 'ADMIN' ? '/admin/cursos' : '/dashboard');
+      redirect('/dashboard');
     }
   }
 

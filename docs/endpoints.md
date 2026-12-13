@@ -6,6 +6,158 @@ Referencia de rutas, parámetros y respuestas de la API REST.
 
 ---
 
+## GET /admin/users
+
+### Descripción
+
+Lista usuarios registrados, incluyendo administradores y cuentas pendientes de
+verificar. No representa sesiones activas. Implementado para UOC-1.
+
+### Autenticación
+
+Requiere JWT válido mediante `Authorization: Bearer <token>` o cookie
+`access_token`, siguiendo la autenticación existente. El frontend puede consumirlo
+mediante el proxy autenticado `/api/proxy/admin/users`.
+
+### Roles permitidos
+
+Solo `ADMIN`.
+
+### Parámetros de consulta (Query)
+
+| Parámetro | Tipo    | Requerido | Descripción                                                                                                                                                  |
+| --------- | ------- | --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| page      | integer | No        | Página desde `1`, por defecto `1`, máximo `21474836` para evitar desbordamientos del desplazamiento en Prisma.                                               |
+| limit     | integer | No        | Registros por página: entre `1` y `100`, por defecto `10`.                                                                                                   |
+| search    | string  | No        | Hasta 100 caracteres tras recortar espacios externos. Busca por nombre, apellido, username o correo, sin distinguir mayúsculas. Vacío equivale a no filtrar. |
+
+Los parámetros desconocidos, repetidos como arreglos o con tipos y valores
+inválidos se rechazan con `400`. `page` y `limit` deben ser enteros.
+
+### Respuesta 200
+
+```json
+{
+  "data": [
+    {
+      "user_id": 7,
+      "name": "Gabriel",
+      "last_name": "Eustaquio",
+      "username": "gabriel",
+      "email": "gabriel@example.com",
+      "email_verified": true,
+      "register_date": "2026-11-26T12:00:00.000Z",
+      "role": { "role_id": 2, "role_name": "USER" }
+    }
+  ],
+  "total": 1,
+  "page": 1,
+  "limit": 10,
+  "totalPages": 1
+}
+```
+
+`total` cuenta los usuarios que coinciden con la búsqueda, no solo los de la
+página. Orden estable por `register_date` descendente y después `user_id`
+descendente. Sin coincidencias devuelve `data: []`, `total: 0` y `totalPages: 0`.
+Una página fuera de rango devuelve `data: []`, manteniendo el total y la página
+solicitada.
+
+La consulta selecciona exclusivamente los campos mostrados: no lee ni devuelve
+`password`, tokens de verificación ni relaciones con datos sensibles.
+
+### Errores
+
+| Código | Motivo                                           |
+| ------ | ------------------------------------------------ |
+| 400    | Parámetros de consulta inválidos o desconocidos. |
+| 401    | JWT ausente, inválido o expirado.                |
+| 403    | Sesión válida sin rol `ADMIN`.                   |
+
+### Requerimientos relacionados
+
+- UOC-1: módulo de usuarios y listado administrativo paginado.
+
+---
+
+## GET /admin/users/:id
+
+### Descripción
+
+Consulta el perfil de un usuario registrado, su rol y su historial de cursos
+visitados. Implementado para UOC-4; no consulta sesiones activas ni modifica datos.
+
+### Autenticación
+
+Requiere JWT válido mediante `Authorization: Bearer <token>` o cookie
+`access_token`. Desde el frontend se puede usar el proxy autenticado
+`/api/proxy/admin/users/:id`.
+
+### Roles permitidos
+
+Solo `ADMIN`, incluso si quien consulta solicita su propio perfil.
+
+### Parámetros de ruta
+
+| Parámetro | Tipo    | Requerido | Descripción                                                                                |
+| --------- | ------- | --------- | ------------------------------------------------------------------------------------------ |
+| id        | integer | Sí        | Identificador `user_id`, entre `1` y `2147483647` (rango positivo de `Int` en PostgreSQL). |
+
+### Respuesta 200
+
+```json
+{
+  "user_id": 7,
+  "name": "Gabriel",
+  "last_name": "Eustaquio",
+  "username": "gabriel",
+  "email": "gabriel@example.com",
+  "email_verified": true,
+  "email_verified_at": "2026-11-25T12:00:00.000Z",
+  "register_date": "2026-11-24T12:00:00.000Z",
+  "role": { "role_id": 2, "role_name": "USER" },
+  "visited_courses": [
+    {
+      "course_id": 3,
+      "start_date": "2026-11-25T13:00:00.000Z",
+      "last_visit_date": "2026-11-26T12:00:00.000Z",
+      "course": {
+        "course_id": 3,
+        "name": "Algoritmia",
+        "course_code": "ALG-001",
+        "url_image": "courses/algoritmia.png",
+        "description": "Curso de algoritmos",
+        "teacher": { "name": "Docente", "last_name": "Prueba" }
+      }
+    }
+  ]
+}
+```
+
+El perfil incluye únicamente los campos del ejemplo. Las contraseñas, los tokens
+de verificación y sus hashes quedan excluidos mediante selección explícita de
+campos en Prisma, también en las relaciones anidadas.
+
+`visited_courses` contiene los cursos visitados por el usuario solicitado y se
+ordena por `last_visit_date` descendente, con `course_id` descendente como desempate.
+Devuelve un arreglo vacío si no tiene visitas. `email_verified_at` puede ser `null`.
+Las fechas se serializan en formato ISO 8601.
+
+### Errores
+
+| Código | Motivo                                                           |
+| ------ | ---------------------------------------------------------------- |
+| 400    | Identificador no entero, menor que 1 o fuera del rango admitido. |
+| 401    | JWT ausente, inválido o expirado.                                |
+| 403    | Sesión válida sin rol `ADMIN`.                                   |
+| 404    | No existe un usuario con ese ID (`Usuario no encontrado`).       |
+
+### Requerimientos relacionados
+
+- UOC-4: consulta administrativa del detalle de un usuario por ID.
+
+---
+
 ## GET /courses
 
 ### Descripción

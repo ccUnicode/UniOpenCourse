@@ -1,6 +1,7 @@
 'use client';
 
 import { getSession, loginAdmin } from '@/services/auth.service';
+import { saveUserDisplayName } from '@/lib/user-session';
 
 import React, { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
@@ -70,7 +71,7 @@ export default function LoginAdmin() {
       .then((res) => res.json())
       .then((data) => {
         if (data.authenticated && data.role === 'ADMIN') {
-          router.replace('/admin/cursos');
+          router.replace('/dashboard');
         }
       })
       .catch(() => {});
@@ -103,7 +104,10 @@ export default function LoginAdmin() {
       const data = await response.json();
 
       if (response.ok) {
-        window.location.replace('/admin/cursos');
+        if (data.user?.name) {
+          saveUserDisplayName(data.user.name);
+        }
+        window.location.replace('/dashboard');
       } else {
         if (data.message) {
           setGeneralError(data.message);

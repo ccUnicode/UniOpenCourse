@@ -1,7 +1,7 @@
 import { Course } from '@/interfaces/course.interface';
 import Image from 'next/image';
 import Link from 'next/link';
-import { getStorageImageUrl } from '@/utils/image-url';
+import { getStorageImageUrl, isLocalStorageImage } from '@/utils/image-url';
 
 export default function CourseCard({ course }: { course: Course }) {
   return (
@@ -31,7 +31,10 @@ export default function CourseCard({ course }: { course: Course }) {
             alt={course.name}
             className="object-cover group-hover:scale-105 transition-transform duration-500"
             fill
-            unoptimized={process.env.NODE_ENV === 'development'}
+            unoptimized={
+              process.env.NODE_ENV === 'development' ||
+              isLocalStorageImage(course.url_image)
+            }
           />
         </figure>
         <div className="p-5 md:p-6 w-full h-64 flex flex-col gap-6 rounded-b-2xl">

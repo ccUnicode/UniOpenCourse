@@ -30,11 +30,6 @@ export default function Dashboard() {
         return;
       }
 
-      if (session.role === 'ADMIN') {
-        router.replace('/admin/cursos');
-        return;
-      }
-
       setUserName(getUserDisplayName());
 
       try {

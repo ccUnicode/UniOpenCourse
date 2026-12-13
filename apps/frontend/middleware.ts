@@ -15,7 +15,7 @@ export async function middleware(request: NextRequest) {
         try {
           const payload = await verifyAccessToken(token);
           if (payload.role === 'ADMIN') {
-            return NextResponse.redirect(new URL('/admin/cursos', request.url));
+            return NextResponse.redirect(new URL('/dashboard', request.url));
           }
         } catch {
           // Token inválido: permitir ver el login
@@ -44,10 +44,7 @@ export async function middleware(request: NextRequest) {
     }
 
     try {
-      const payload = await verifyAccessToken(token);
-      if (payload.role === 'ADMIN') {
-        return NextResponse.redirect(new URL('/admin/cursos', request.url));
-      }
+      await verifyAccessToken(token);
     } catch {
       return NextResponse.redirect(new URL('/login', request.url));
     }
