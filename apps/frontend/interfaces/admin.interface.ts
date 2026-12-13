@@ -7,6 +7,7 @@ export interface CourseOption {
 }
 
 export interface AdminCourse extends CreateCourse {
+  url_image?: string;
   teacher_last_name?: string;
 }
 
@@ -36,6 +37,7 @@ export interface AdminMaterial {
   filename: string;
   url_link?: string;
   written_reference?: string;
+  file_path?: string;
   material_creation_date: string;
   class?: { title: string; course?: { name: string; course_code: string } };
 }

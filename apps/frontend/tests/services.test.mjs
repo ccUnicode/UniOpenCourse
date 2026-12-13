@@ -257,6 +257,134 @@ test('getStorageImageUrl normalizes R2, relative /storage/ and legacy image path
   );
 });
 
+test('updateMaterial uses JSON for metadata updates and FormData when replacing a file', async () => {
+  const state = createModules({
+    respond: () => Response.json({ material_id: 12, filename: 'Actualizado' }),
+  });
+  const materials = state.load('services/materials.service');
+
+  await materials.updateMaterial(12, {
+    filename: 'Guía corregida',
+    url_link: 'https://uniopencourse.test/guia',
+  });
+
+  const jsonCall = state.calls[0];
+  assert.equal(jsonCall.url, '/api/proxy/admin/materials/12');
+  assert.equal(jsonCall.options.method, 'PATCH');
+  assert.equal(jsonCall.options.headers.get('Content-Type'), 'application/json');
+  assert.deepEqual(JSON.parse(jsonCall.options.body), {
+    filename: 'Guía corregida',
+    url_link: 'https://uniopencourse.test/guia',
+  });
+
+  const replacement = new Blob(['nuevo pdf'], { type: 'application/pdf' });
+  await materials.updateMaterial(12, {
+    filename: 'Separata v2',
+    file: replacement,
+  });
+
+  const multipartCall = state.calls[1];
+  assert.equal(multipartCall.url, '/api/proxy/admin/materials/12');
+  assert.equal(multipartCall.options.method, 'PATCH');
+  assert(multipartCall.options.body instanceof FormData);
+  assert.equal(multipartCall.options.body.get('filename'), 'Separata v2');
+  assert.equal(await multipartCall.options.body.get('file').text(), 'nuevo pdf');
+  assert.equal(multipartCall.options.headers.has('Content-Type'), false);
+
+  const failing = createModules({
+    respond: () =>
+      Response.json(
+        { message: 'El material cambió o fue eliminado durante la edición.' },
+        { status: 409 },
+      ),
+  });
+  await assert.rejects(
+    failing.load('services/materials.service').updateMaterial(12, { filename: 'X' }),
+    /cambió o fue eliminado/,
+  );
+});
+
+test('YouTube thumbnail and stored material filename helpers stay pure and safe', () => {
+  const state = createModules();
+  const { getYoutubeThumbnailUrl } = state.load('utils/video-url');
+  const { isValidYoutubeWatchUrl } = state.load('lib/api-errors');
+  const { getStoredFileLabel, mapApiMaterial } = state.load('utils/material-format');
+  const before = state.calls.length;
+
+  assert.equal(
+    getYoutubeThumbnailUrl('https://www.youtube.com/watch?v=dQw4w9WgXcQ'),
+    'https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg',
+  );
+  assert.equal(
+    getYoutubeThumbnailUrl('https://m.youtube.com/watch?feature=share&v=abcdefghijk'),
+    'https://i.ytimg.com/vi/abcdefghijk/hqdefault.jpg',
+  );
+  assert.equal(
+    getYoutubeThumbnailUrl('https://youtu.be/1234567890_?t=30'),
+    'https://i.ytimg.com/vi/1234567890_/hqdefault.jpg',
+  );
+
+  // /embed/ and non-HTTPS links are rejected by save validation and must not preview
+  const rejectedUrls = [
+    'https://www.youtube.com/embed/ZXCVBNM1234',
+    'http://www.youtube.com/watch?v=dQw4w9WgXcQ',
+    'https://evil.example.test/watch?v=dQw4w9WgXcQ',
+    'https://youtu.be/short',
+    '',
+  ];
+  for (const url of rejectedUrls) {
+    assert.equal(isValidYoutubeWatchUrl(url), false);
+    assert.equal(getYoutubeThumbnailUrl(url), '');
+  }
+
+  assert.equal(
+    getStoredFileLabel(
+      'https://storage.example.test/materials/Guia%20Laboratorio-123.pdf',
+      'Guía',
+    ),
+    'Guia Laboratorio-123.pdf',
+  );
+  assert.equal(
+    getStoredFileLabel('/storage/materials/tarea-1.pdf', 'Tarea'),
+    'tarea-1.pdf',
+  );
+  assert.equal(getStoredFileLabel(undefined, 'Separata Base'), 'Separata Base');
+
+  const mapped = mapApiMaterial({
+    material_id: 9,
+    class_id: 4,
+    material_type: 'file',
+    filename: 'Separata 9',
+    file_path: 'https://storage.example.test/materials/separata-9.pdf',
+    material_creation_date: '2026-12-04T00:00:00.000Z',
+  });
+  assert.equal(mapped.filePath, 'https://storage.example.test/materials/separata-9.pdf');
+  assert.equal(state.calls.length, before);
+});
+
+test('getAdminMaterials distinguishes refresh failures from an empty material list', async () => {
+  const emptyState = createModules({
+    respond: () => Response.json({ data: [], total: 0, totalPages: 1 }),
+  });
+  const emptyResult = await emptyState
+    .load('services/materials.service')
+    .getAdminMaterials('', 1, 10);
+  assert.equal(emptyResult.data.length, 0);
+  assert.equal(emptyResult.total, 0);
+  assert.equal(emptyResult.totalPages, 1);
+  assert.equal(emptyResult.error, undefined);
+
+  const failedState = createModules({
+    respond: () => Response.json({ message: 'Upstream timeout' }, { status: 503 }),
+  });
+  const failedResult = await failedState
+    .load('services/materials.service')
+    .getAdminMaterials('', 1, 10);
+  assert.equal(failedResult.data.length, 0);
+  assert.equal(typeof failedResult.error, 'string');
+  assert.ok(failedResult.error.length > 0);
+});
+
 test('only configured loopback storage bypasses server image optimization', () => {
   const local = createModules({
     env: { NEXT_PUBLIC_API_URL: 'http://localhost:3001' },
@@ -293,4 +421,30 @@ test('only configured loopback storage bypasses server image optimization', () =
     'utils/image-url',
   );
   assert.equal(ipv6.isLocalStorageImage('demo.jpg'), true);
+});
+
+test('material upload limit stays below Vercel 4.5 MB proxy cap and maps plain-text 413 to file error', async () => {
+  const state = createModules({
+    respond: () => new Response('Request Entity Too Large', { status: 413 }),
+  });
+  const { MATERIAL_LIMITS, mapMaterialFieldErrors } = state.load('lib/api-errors');
+  const materials = state.load('services/materials.service');
+
+  assert.equal(MATERIAL_LIMITS.fileSizeBytes, 4 * 1024 * 1024);
+  assert.ok(MATERIAL_LIMITS.fileSizeBytes < 4_500_000);
+  assert.equal(MATERIAL_LIMITS.maxFileSizeLabel, '4 MB');
+
+  const oversized = new Blob(['pdf'], { type: 'application/pdf' });
+  let capturedMessage = '';
+  try {
+    await materials.updateMaterial(12, { filename: 'Sesión 1', file: oversized });
+  } catch (err) {
+    capturedMessage = err.message;
+  }
+
+  assert.match(capturedMessage, /4 MB/);
+  const mapped = mapMaterialFieldErrors(capturedMessage);
+  assert.equal(mapped.file, 'El archivo no puede superar 4 MB.');
+  assert.equal(mapped.name, undefined);
+  assert.equal(mapped.general, undefined);
 });

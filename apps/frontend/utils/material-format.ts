@@ -8,6 +8,7 @@ export interface ClassMaterialView {
   type: MaterialType;
   url?: string;
   reference?: string;
+  filePath?: string;
   createdAt: string;
 }
 
@@ -20,6 +21,28 @@ export const getDomain = (url: string) => {
   }
 };
 
+export const getStoredFileLabel = (
+  filePath?: string | null,
+  fallbackName?: string,
+): string => {
+  if (filePath) {
+    try {
+      const rawPath =
+        filePath.startsWith('http://') || filePath.startsWith('https://')
+          ? new URL(filePath).pathname
+          : filePath;
+      const segments = rawPath.split('/').filter(Boolean);
+      const lastSegment = segments[segments.length - 1];
+      if (lastSegment) {
+        return decodeURIComponent(lastSegment);
+      }
+    } catch {
+      // Fallback below when URL/URI decoding fails
+    }
+  }
+  return fallbackName?.trim() || 'Archivo actual';
+};
+
 export const mapApiMaterial = (m: AdminMaterial): ClassMaterialView => ({
   id: m.material_id,
   classId: m.class_id,
@@ -27,6 +50,7 @@ export const mapApiMaterial = (m: AdminMaterial): ClassMaterialView => ({
   type: m.material_type as MaterialType,
   url: m.url_link || undefined,
   reference: m.written_reference || undefined,
+  filePath: m.file_path || undefined,
   createdAt: new Date(m.material_creation_date).toLocaleDateString('es-ES', {
     day: '2-digit',
     month: 'short',

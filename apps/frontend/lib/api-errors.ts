@@ -13,7 +13,10 @@ export async function readApiErrorMessages(
       return [message];
     }
   } catch {
-    // Response body was not JSON.
+    // Response body was not JSON (e.g. plain-text 413 from reverse proxy).
+  }
+  if (response.status === 413) {
+    return [`El archivo no puede superar ${MATERIAL_LIMITS.maxFileSizeLabel}.`];
   }
   return [fallback];
 }
@@ -81,11 +84,17 @@ export function mapClassFieldErrors(message: string): Record<string, string> {
   return errors;
 }
 
+/**
+ * Validation limits for materials routed through the Next.js `/api/proxy` handler.
+ * `fileSizeBytes` is capped at 4 MiB (4,194,304 bytes) so multipart uploads stay
+ * safely below Vercel's 4.5 MB (4,500,000 bytes) serverless request body limit.
+ */
 export const MATERIAL_LIMITS = {
   filename: 150,
   url_link: 500,
   written_reference: 1000,
-  fileSizeBytes: 5 * 1024 * 1024,
+  fileSizeBytes: 4 * 1024 * 1024,
+  maxFileSizeLabel: '4 MB',
 };
 
 const ALLOWED_MATERIAL_FILE_TYPES = [

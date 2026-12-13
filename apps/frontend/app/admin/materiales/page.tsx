@@ -13,9 +13,18 @@ import { groupClassesByCourse } from '@/utils/course-options';
 import { getMaterialDownloadUrl } from '@/utils/material-format';
 
 import React, { useState, useEffect, useMemo } from 'react';
-import { Search, Plus, FileText, Link as LinkIcon, BookOpen, Trash2 } from 'lucide-react';
+import {
+  Search,
+  Plus,
+  FileText,
+  Link as LinkIcon,
+  BookOpen,
+  SquarePen,
+  Trash2,
+} from 'lucide-react';
 import { AdminSidebar } from '@/components/admin/AdminSidebar';
 import { AdminCourseClassSelect } from '@/components/admin/AdminEllipsisSelect';
+import { EditMaterialModal } from '@/components/admin/EditMaterialModal';
 import {
   MATERIAL_LIMITS,
   isAllowedMaterialFile,
@@ -35,6 +44,7 @@ import type {
 export default function AdminMaterialsPage() {
   const [materials, setMaterials] = useState<Material[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+  const [refreshError, setRefreshError] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
   const [typeFilter, setTypeFilter] = useState('Todos los tipos');
 
@@ -47,6 +57,7 @@ export default function AdminMaterialsPage() {
   // Modals state
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
   const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false);
+  const [materialToEdit, setMaterialToEdit] = useState<Material | null>(null);
   const [materialToDelete, setMaterialToDelete] = useState<Material | null>(null);
   const [materialType, setMaterialType] = useState<MaterialType>('file');
 
@@ -79,9 +90,16 @@ export default function AdminMaterialsPage() {
   const loadMaterials = async () => {
     setIsLoading(true);
     const result = await fetchMaterials(searchQuery, currentPage, itemsPerPage);
-    setMaterials(result.data);
-    setTotalMaterials(result.total);
-    setTotalPages(result.totalPages);
+    if (result.error) {
+      setRefreshError(
+        'No se pudo actualizar la lista de materiales. Usa "Recargar" para reintentar.',
+      );
+    } else {
+      setRefreshError('');
+      setMaterials(result.data);
+      setTotalMaterials(result.total);
+      setTotalPages(result.totalPages);
+    }
     setIsLoading(false);
   };
 
@@ -116,7 +134,7 @@ export default function AdminMaterialsPage() {
       else if (!isAllowedMaterialFile(formData.file)) {
         errors.file = 'Tipo de archivo no permitido. Solo se aceptan PDFs, PNGs y JPEGs.';
       } else if (formData.file.size > MATERIAL_LIMITS.fileSizeBytes) {
-        errors.file = 'El archivo no puede superar 5 MB.';
+        errors.file = `El archivo no puede superar ${MATERIAL_LIMITS.maxFileSizeLabel}.`;
       }
     }
 
@@ -142,10 +160,11 @@ export default function AdminMaterialsPage() {
         throw new Error('Tipo de material no válido');
       }
 
-      setMaterials([...materials, newMaterial]);
+      setMaterials((prev) => [...prev, newMaterial]);
+      setTotalMaterials((prev) => prev + 1);
       setIsCreateModalOpen(false);
       resetForm();
-      loadMaterials();
+      void loadMaterials();
     } catch (error) {
       const message =
         error instanceof Error ? error.message : 'Error al crear el material';
@@ -168,14 +187,14 @@ export default function AdminMaterialsPage() {
 
   const handleDelete = async () => {
     if (materialToDelete) {
+      const deletedId = materialToDelete.material_id;
       try {
-        await deleteMaterial(materialToDelete.material_id);
-        setMaterials(
-          materials.filter((m) => m.material_id !== materialToDelete.material_id),
-        );
+        await deleteMaterial(deletedId);
+        setMaterials((prev) => prev.filter((m) => m.material_id !== deletedId));
+        setTotalMaterials((prev) => Math.max(0, prev - 1));
         setIsDeleteModalOpen(false);
         setMaterialToDelete(null);
-        loadMaterials();
+        void loadMaterials();
       } catch (error) {
         console.error('Error deleting material:', error);
       }
@@ -296,6 +315,23 @@ export default function AdminMaterialsPage() {
               </div>
             </div>
 
+            {refreshError && (
+              <div
+                role="alert"
+                className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-500/35 bg-amber-500/10 px-4 py-3 text-sm text-amber-300"
+              >
+                <span>{refreshError}</span>
+                <button
+                  type="button"
+                  onClick={() => void loadMaterials()}
+                  disabled={isLoading}
+                  className="text-xs font-semibold text-amber-200 underline hover:text-white disabled:opacity-50 cursor-pointer"
+                >
+                  Reintentar
+                </button>
+              </div>
+            )}
+
             {/* Tabla de materiales */}
             <div className="mt-6 overflow-hidden rounded-2xl border border-[#2B332F] bg-[#1A201D] overflow-x-auto">
               {filteredMaterials.length > 0 ? (
@@ -306,7 +342,7 @@ export default function AdminMaterialsPage() {
                     <col className="w-[22%]" />
                     <col />
                     <col className="w-32" />
-                    <col className="w-24" />
+                    <col className="w-28" />
                   </colgroup>
                   <thead>
                     <tr className="bg-[#151A17] border-b border-[#2B332F]">
@@ -404,10 +440,20 @@ export default function AdminMaterialsPage() {
                         <td className="px-5 py-4 text-right">
                           <div className="flex items-center justify-end gap-1">
                             <button
+                              type="button"
+                              onClick={() => setMaterialToEdit(material)}
+                              aria-label="Editar material"
+                              title="Editar material"
+                              className="inline-flex h-8 w-8 items-center justify-center rounded-md text-white/35 hover:bg-white/5 hover:text-white transition-colors duration-200 cursor-pointer"
+                            >
+                              <SquarePen className="w-4 h-4" />
+                            </button>
+                            <button
+                              type="button"
                               onClick={() => confirmDelete(material)}
                               aria-label="Eliminar material"
                               title="Eliminar material"
-                              className="inline-flex h-8 w-8 items-center justify-center rounded-md text-white/35 hover:bg-white/5 hover:text-red-400 transition-colors duration-200"
+                              className="inline-flex h-8 w-8 items-center justify-center rounded-md text-white/35 hover:bg-white/5 hover:text-red-400 transition-colors duration-200 cursor-pointer"
                             >
                               <Trash2 className="w-4 h-4" />
                             </button>
@@ -421,9 +467,11 @@ export default function AdminMaterialsPage() {
                 <div className="p-8 text-center text-white/50">
                   {isLoading
                     ? 'Cargando materiales...'
-                    : totalMaterials > 0
-                      ? 'No hay materiales que coincidan con el filtro'
-                      : 'No hay materiales disponibles'}
+                    : refreshError
+                      ? 'No se pudieron cargar los materiales. Inténtalo de nuevo.'
+                      : totalMaterials > 0
+                        ? 'No hay materiales que coincidan con el filtro'
+                        : 'No hay materiales disponibles'}
                 </div>
               )}
             </div>
@@ -644,7 +692,7 @@ export default function AdminMaterialsPage() {
                     htmlFor="file"
                     className="mb-1.5 block text-sm font-normal text-white/85"
                   >
-                    Archivo (PDF, PNG, JPEG)
+                    Archivo (PDF, PNG o JPEG, máx. {MATERIAL_LIMITS.maxFileSizeLabel})
                   </label>
                   <input
                     type="file"
@@ -689,6 +737,31 @@ export default function AdminMaterialsPage() {
           </div>
         </div>
       )}
+
+      {/* Modal Editar Material */}
+      <EditMaterialModal
+        material={
+          materialToEdit
+            ? {
+                id: materialToEdit.material_id,
+                name: materialToEdit.filename,
+                type: materialToEdit.material_type,
+                url: materialToEdit.url_link,
+                reference: materialToEdit.written_reference,
+                filePath: materialToEdit.file_path,
+              }
+            : null
+        }
+        onClose={() => setMaterialToEdit(null)}
+        onSaved={(updated) => {
+          setMaterials((prev) =>
+            prev.map((m) =>
+              m.material_id === updated.material_id ? { ...m, ...updated } : m,
+            ),
+          );
+          void loadMaterials();
+        }}
+      />
 
       {/* Modal Eliminar Material */}
       {isDeleteModalOpen && materialToDelete && (
