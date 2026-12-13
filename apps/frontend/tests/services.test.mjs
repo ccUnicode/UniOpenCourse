@@ -418,3 +418,29 @@ test('only configured loopback storage bypasses server image optimization', () =
   );
   assert.equal(ipv6.isLocalStorageImage('demo.jpg'), true);
 });
+
+test('material upload limit stays below Vercel 4.5 MB proxy cap and maps plain-text 413 to file error', async () => {
+  const state = createModules({
+    respond: () => new Response('Request Entity Too Large', { status: 413 }),
+  });
+  const { MATERIAL_LIMITS, mapMaterialFieldErrors } = state.load('lib/api-errors');
+  const materials = state.load('services/materials.service');
+
+  assert.equal(MATERIAL_LIMITS.fileSizeBytes, 4 * 1024 * 1024);
+  assert.ok(MATERIAL_LIMITS.fileSizeBytes < 4_500_000);
+  assert.equal(MATERIAL_LIMITS.maxFileSizeLabel, '4 MB');
+
+  const oversized = new Blob(['pdf'], { type: 'application/pdf' });
+  let capturedMessage = '';
+  try {
+    await materials.updateMaterial(12, { filename: 'Sesión 1', file: oversized });
+  } catch (err) {
+    capturedMessage = err.message;
+  }
+
+  assert.match(capturedMessage, /4 MB/);
+  const mapped = mapMaterialFieldErrors(capturedMessage);
+  assert.equal(mapped.file, 'El archivo no puede superar 4 MB.');
+  assert.equal(mapped.name, undefined);
+  assert.equal(mapped.general, undefined);
+});

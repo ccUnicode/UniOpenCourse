@@ -17,6 +17,7 @@ import { SquarePen, Trash2, Plus, BookOpen, ArrowLeft, ImageOff } from 'lucide-r
 import { AdminSidebar } from '@/components/admin/AdminSidebar';
 import {
   CLASS_LIMITS,
+  MATERIAL_LIMITS,
   isValidYoutubeWatchUrl,
   mapClassFieldErrors,
   sanitizeTrikawebUrl,
@@ -148,6 +149,13 @@ export default function AdminCourseDetailPage() {
 
   const handleSaveCourse = async () => {
     const submittedFile = courseFormData.file;
+    if (submittedFile && submittedFile.size > MATERIAL_LIMITS.fileSizeBytes) {
+      setSaveError(
+        `La portada no puede superar ${MATERIAL_LIMITS.maxFileSizeLabel}.`,
+      );
+      setSaveSuccess('');
+      return;
+    }
     setIsSaving(true);
     setSaveError('');
     setSaveSuccess('');
@@ -476,8 +484,9 @@ export default function AdminCourseDetailPage() {
                         className="h-11 w-full bg-[#131716] py-2 px-4 cursor-pointer text-sm text-white outline-none rounded-lg border border-[#2B332F] file:mr-3 file:rounded-md file:border-0 file:bg-[#157347] file:px-3 file:py-1 file:text-xs file:font-semibold file:text-white hover:file:bg-[#1A8A56] disabled:opacity-50 disabled:cursor-not-allowed"
                       />
                       <p className="text-xs text-white/45">
-                        Formatos permitidos: PNG o JPEG (máx. 5 MB). Deja vacío para
-                        conservar la portada actual.
+                        Formatos permitidos: PNG o JPEG (máx.{' '}
+                        {MATERIAL_LIMITS.maxFileSizeLabel}). Deja vacío para conservar la
+                        portada actual.
                       </p>
                       {courseFormData.file && (
                         <div className="flex flex-wrap items-center gap-3 pt-1">

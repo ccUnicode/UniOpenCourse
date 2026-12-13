@@ -63,7 +63,7 @@ const TypeLabels: Record<MaterialType, string> = {
 };
 
 const TypeHelpTexts: Record<MaterialType, string> = {
-  file: 'Sube un archivo PDF o imagen (máx 5MB).',
+  file: `Sube un archivo PDF o imagen (máx. ${MATERIAL_LIMITS.maxFileSizeLabel}).`,
   link: 'Enlace a un sitio web, video, o recurso externo.',
   reference: 'Información en texto o fuente bibliográfica.',
 };
@@ -286,7 +286,7 @@ export default function AdminClassPage() {
       else if (!isAllowedMaterialFile(formData.file)) {
         errors.file = 'Tipo de archivo no permitido. Solo se aceptan PDFs, PNGs y JPEGs.';
       } else if (formData.file.size > MATERIAL_LIMITS.fileSizeBytes) {
-        errors.file = 'El archivo no puede superar 5 MB.';
+        errors.file = `El archivo no puede superar ${MATERIAL_LIMITS.maxFileSizeLabel}.`;
       }
     }
 
@@ -920,7 +920,7 @@ export default function AdminClassPage() {
               {formData.type === 'file' && (
                 <div>
                   <span className="mb-1.5 block text-sm font-normal text-white/85">
-                    Archivo (PDF, PNG, JPG)
+                    Archivo (PDF, PNG o JPG, máx. {MATERIAL_LIMITS.maxFileSizeLabel})
                   </span>
                   <div className="flex flex-wrap items-center gap-3">
                     <input

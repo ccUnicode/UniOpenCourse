@@ -134,7 +134,7 @@ export default function AdminMaterialsPage() {
       else if (!isAllowedMaterialFile(formData.file)) {
         errors.file = 'Tipo de archivo no permitido. Solo se aceptan PDFs, PNGs y JPEGs.';
       } else if (formData.file.size > MATERIAL_LIMITS.fileSizeBytes) {
-        errors.file = 'El archivo no puede superar 5 MB.';
+        errors.file = `El archivo no puede superar ${MATERIAL_LIMITS.maxFileSizeLabel}.`;
       }
     }
 
@@ -692,7 +692,7 @@ export default function AdminMaterialsPage() {
                     htmlFor="file"
                     className="mb-1.5 block text-sm font-normal text-white/85"
                   >
-                    Archivo (PDF, PNG, JPEG)
+                    Archivo (PDF, PNG o JPEG, máx. {MATERIAL_LIMITS.maxFileSizeLabel})
                   </label>
                   <input
                     type="file"

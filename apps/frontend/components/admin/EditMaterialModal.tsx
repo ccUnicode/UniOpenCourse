@@ -187,7 +187,7 @@ function EditMaterialModalContent({
         nextErrors.file =
           'Tipo de archivo no permitido. Solo se aceptan PDFs, PNGs y JPEGs.';
       } else if (file.size > MATERIAL_LIMITS.fileSizeBytes) {
-        nextErrors.file = 'El archivo no puede superar 5 MB.';
+        nextErrors.file = `El archivo no puede superar ${MATERIAL_LIMITS.maxFileSizeLabel}.`;
       }
     }
 
@@ -417,7 +417,8 @@ function EditMaterialModalContent({
                     </div>
                   ) : (
                     <span className="text-xs text-white/40">
-                      PDF, PNG o JPEG (máx. 5 MB). Deja vacío para conservar el actual.
+                      PDF, PNG o JPEG (máx. {MATERIAL_LIMITS.maxFileSizeLabel}). Deja vacío
+                      para conservar el actual.
                     </span>
                   )}
                 </div>
