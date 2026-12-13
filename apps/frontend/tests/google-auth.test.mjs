@@ -295,7 +295,70 @@ test('callback prevents open redirects and falls back to /dashboard safely', asy
     assert.equal(
       response.headers.get('location'),
       'http://localhost:3000/dashboard',
-      `Debe rechazar ${url} y redirigir a /dashboard`,
+      `Should reject ${url} and redirect to /dashboard`,
     );
   }
+});
+
+test('callback falls back to role default destination when return_to changes the resolved origin', async () => {
+  const studentToken = await generateToken({
+    sub: 42,
+    email: 'estudiante@uni.edu.pe',
+    role: 'USER',
+  });
+  const adminToken = await generateToken({
+    sub: 1,
+    email: 'admin@uniopencourse.com',
+    role: 'ADMIN',
+  });
+
+  const studentState = createModules({
+    server: true,
+    env: {
+      JWT_SECRET: TEST_SECRET,
+      NEXT_PUBLIC_APP_URL: 'https://app.uniopencourse.test',
+    },
+    respond: () => Response.json({ access_token: studentToken }),
+  });
+  const studentRoute = studentState.load('app/auth/google/callback/route');
+
+  // Payloads that pass startsWith('/') && !startsWith('//') yet alter URL.origin (or fail URL parsing)
+  const originChangingPayloads = [
+    '/%5Cevil.com',
+    '/%09/evil.com',
+    '/%0A/evil.com',
+    '///evil.com',
+    '/%5C',
+  ];
+
+  for (const rawReturnTo of originChangingPayloads) {
+    const request = buildCallbackRequest(
+      `http://localhost:3000/auth/google/callback?code=code-12345678901234567890&return_to=${rawReturnTo}`,
+    );
+    const response = await studentRoute.GET(request);
+    assert.equal(
+      response.headers.get('location'),
+      'https://app.uniopencourse.test/dashboard',
+      `Should fall back to default student destination for return_to=${rawReturnTo}`,
+    );
+    assert.equal(response.cookies.get('access_token')?.value, studentToken);
+  }
+
+  const adminState = createModules({
+    server: true,
+    env: { JWT_SECRET: TEST_SECRET },
+    respond: () => Response.json({ access_token: adminToken }),
+  });
+  const adminRoute = adminState.load('app/auth/google/callback/route');
+
+  const adminResponse = await adminRoute.GET(
+    buildCallbackRequest(
+      'http://localhost:3000/auth/google/callback?code=code-12345678901234567890&return_to=/%5Cevil.com',
+    ),
+  );
+  assert.equal(
+    adminResponse.headers.get('location'),
+    'http://localhost:3000/admin/cursos',
+  );
+  assert.equal(adminResponse.cookies.get('access_token')?.value, adminToken);
 });

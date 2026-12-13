@@ -23,16 +23,68 @@ function clearVerifierCookie(response: NextResponse) {
 }
 
 /**
+ * Resolves the canonical frontend origin from `NEXT_PUBLIC_APP_URL` when valid,
+ * falling back to the incoming request URL origin.
+ *
+ * @param requestUrl - Full incoming request URL.
+ * @returns Canonical frontend origin (`protocol://host[:port]`).
+ */
+function resolveFrontendOrigin(requestUrl: string): string {
+  const configuredAppUrl = process.env.NEXT_PUBLIC_APP_URL;
+  if (configuredAppUrl) {
+    try {
+      return new URL(configuredAppUrl).origin;
+    } catch {
+      // Ignore malformed NEXT_PUBLIC_APP_URL and fall back to request origin
+    }
+  }
+  return new URL(requestUrl).origin;
+}
+
+/**
+ * Builds the post-authentication redirect URL while preventing open redirects.
+ * Ensures `returnTo` is a relative internal path and that the final parsed `URL`
+ * preserves the canonical frontend origin; falls back to `defaultPath` otherwise.
+ *
+ * @param returnTo - Raw `return_to` query parameter value.
+ * @param defaultPath - Role-based fallback internal path.
+ * @param frontendOrigin - Canonical frontend origin.
+ * @returns Validated same-origin `URL` target.
+ */
+function resolveRedirectUrl(
+  returnTo: string | null,
+  defaultPath: string,
+  frontendOrigin: string,
+): URL {
+  const fallbackUrl = new URL(defaultPath, frontendOrigin);
+
+  if (!returnTo || !returnTo.startsWith('/') || returnTo.startsWith('//')) {
+    return fallbackUrl;
+  }
+
+  try {
+    const candidateUrl = new URL(returnTo, frontendOrigin);
+    if (candidateUrl.origin !== fallbackUrl.origin) {
+      return fallbackUrl;
+    }
+    return candidateUrl;
+  } catch {
+    return fallbackUrl;
+  }
+}
+
+/**
  * Next.js route handler that processes the Google OAuth return from the backend.
  * Redeems the single-use code server-to-server using the `code_verifier` cookie
- * bound to the initiating browser, verifies the resulting JWT, and sets the
- * HttpOnly `access_token` session cookie.
+ * bound to the initiating browser, verifies the resulting JWT, sets the
+ * HttpOnly `access_token` session cookie, and redirects to a validated same-origin URL.
  *
  * @param request - Incoming callback request containing `code` and optional `return_to`.
  * @returns Redirect response to the target panel or `/login` on failure.
  */
 export async function GET(request: NextRequest) {
   const { searchParams } = new URL(request.url);
+  const frontendOrigin = resolveFrontendOrigin(request.url);
   const code = searchParams.get('code');
   const error = searchParams.get('error');
   const codeVerifier = request.cookies.get(GOOGLE_OAUTH_VERIFIER_COOKIE)?.value;
@@ -40,7 +92,7 @@ export async function GET(request: NextRequest) {
   if (error || !code || !codeVerifier) {
     return clearVerifierCookie(
       NextResponse.redirect(
-        new URL('/login?error=google_auth_failed', request.url),
+        new URL('/login?error=google_auth_failed', frontendOrigin),
       ),
     );
   }
@@ -56,7 +108,7 @@ export async function GET(request: NextRequest) {
     if (!exchangeResponse.ok) {
       return clearVerifierCookie(
         NextResponse.redirect(
-          new URL('/login?error=invalid_token', request.url),
+          new URL('/login?error=invalid_token', frontendOrigin),
         ),
       );
     }
@@ -66,7 +118,7 @@ export async function GET(request: NextRequest) {
   } catch {
     return clearVerifierCookie(
       NextResponse.redirect(
-        new URL('/login?error=google_auth_failed', request.url),
+        new URL('/login?error=google_auth_failed', frontendOrigin),
       ),
     );
   }
@@ -74,32 +126,28 @@ export async function GET(request: NextRequest) {
   if (!accessToken) {
     return clearVerifierCookie(
       NextResponse.redirect(
-        new URL('/login?error=invalid_token', request.url),
+        new URL('/login?error=invalid_token', frontendOrigin),
       ),
     );
   }
 
   try {
     const payload = await verifyAccessToken(accessToken);
+    const defaultPath = payload.role === 'ADMIN' ? '/admin/cursos' : '/dashboard';
+    const targetUrl = resolveRedirectUrl(
+      searchParams.get('return_to'),
+      defaultPath,
+      frontendOrigin,
+    );
 
-    const returnTo = searchParams.get('return_to');
-    const isValidRelative =
-      returnTo && returnTo.startsWith('/') && !returnTo.startsWith('//');
-
-    const targetPath = isValidRelative
-      ? returnTo
-      : payload.role === 'ADMIN'
-        ? '/admin/cursos'
-        : '/dashboard';
-
-    const response = NextResponse.redirect(new URL(targetPath, request.url));
+    const response = NextResponse.redirect(targetUrl);
     response.cookies.set(ACCESS_TOKEN_COOKIE, accessToken, accessTokenCookieOptions);
 
     return clearVerifierCookie(response);
   } catch {
     return clearVerifierCookie(
       NextResponse.redirect(
-        new URL('/login?error=invalid_token', request.url),
+        new URL('/login?error=invalid_token', frontendOrigin),
       ),
     );
   }
