@@ -1,6 +1,7 @@
 'use client';
 
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useRef, useState } from 'react';
+import * as Dialog from '@radix-ui/react-dialog';
 import {
   BookOpen,
   ExternalLink,
@@ -42,42 +43,48 @@ const TYPE_META: Record<MaterialType, { label: string; Icon: React.ElementType }
   reference: { label: 'Referencia escrita', Icon: BookOpen },
 };
 
-const FOCUSABLE_SELECTOR = [
-  'a[href]',
-  'button:not([disabled])',
-  'input:not([disabled])',
-  'select:not([disabled])',
-  'textarea:not([disabled])',
-  '[tabindex]:not([tabindex="-1"])',
-].join(', ');
-
 /**
- * Modal for editing an existing material's display name and type-specific content
- * (HTTPS link, written reference, or replacement file) via PATCH /admin/materials/:id.
+ * Accessible Radix Dialog modal for editing an existing material's display name and
+ * type-specific content (HTTPS link, written reference, or replacement file) via
+ * PATCH /admin/materials/:id.
  */
 export function EditMaterialModal({
   material,
   onClose,
   onSaved,
 }: EditMaterialModalProps) {
-  if (!material) return null;
+  const isSubmittingRef = useRef(false);
 
   return (
-    <EditMaterialModalContent
-      key={material.id}
-      material={material}
-      onClose={onClose}
-      onSaved={onSaved}
-    />
+    <Dialog.Root
+      open={Boolean(material)}
+      onOpenChange={(nextOpen) => {
+        if (!nextOpen && !isSubmittingRef.current) {
+          onClose();
+        }
+      }}
+    >
+      {material && (
+        <EditMaterialModalContent
+          key={material.id}
+          material={material}
+          isSubmittingRef={isSubmittingRef}
+          onClose={onClose}
+          onSaved={onSaved}
+        />
+      )}
+    </Dialog.Root>
   );
 }
 
 function EditMaterialModalContent({
   material,
+  isSubmittingRef,
   onClose,
   onSaved,
 }: {
   material: EditableMaterial;
+  isSubmittingRef: React.MutableRefObject<boolean>;
   onClose: () => void;
   onSaved: (updated: AdminMaterial) => void;
 }) {
@@ -85,10 +92,8 @@ function EditMaterialModalContent({
   const [url, setUrl] = useState(material.url ?? '');
   const [reference, setReference] = useState(material.reference ?? '');
   const [file, setFile] = useState<File | null>(null);
-  const dialogRef = useRef<HTMLDivElement>(null);
   const nameInputRef = useRef<HTMLInputElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const previousFocusRef = useRef<HTMLElement | null>(null);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [isSubmitting, setIsSubmitting] = useState(false);
 
@@ -101,63 +106,6 @@ function EditMaterialModalContent({
       return next;
     });
   };
-
-  useEffect(() => {
-    previousFocusRef.current =
-      document.activeElement instanceof HTMLElement ? document.activeElement : null;
-
-    const initialTarget = nameInputRef.current ?? dialogRef.current;
-    initialTarget?.focus();
-
-    return () => {
-      if (previousFocusRef.current && previousFocusRef.current.isConnected) {
-        previousFocusRef.current.focus();
-      }
-    };
-  }, []);
-
-  useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !isSubmitting) {
-        e.preventDefault();
-        e.stopPropagation();
-        onClose();
-        return;
-      }
-
-      if (e.key !== 'Tab') return;
-
-      const container = dialogRef.current;
-      if (!container) return;
-
-      const focusable = Array.from(
-        container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR),
-      );
-      if (focusable.length === 0) {
-        e.preventDefault();
-        container.focus();
-        return;
-      }
-
-      const first = focusable[0];
-      const last = focusable[focusable.length - 1];
-      const active = document.activeElement as HTMLElement | null;
-      const isInside = active ? container.contains(active) : false;
-
-      if (e.shiftKey) {
-        if (!isInside || active === first) {
-          e.preventDefault();
-          last.focus();
-        }
-      } else if (!isInside || active === last) {
-        e.preventDefault();
-        first.focus();
-      }
-    };
-
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isSubmitting, onClose]);
 
   const { label: typeLabel, Icon: TypeIcon } = TYPE_META[material.type];
   const currentFileLabel = getStoredFileLabel(material.filePath, material.name);
@@ -194,6 +142,7 @@ function EditMaterialModalContent({
     setErrors(nextErrors);
     if (Object.keys(nextErrors).length > 0) return;
 
+    isSubmittingRef.current = true;
     setIsSubmitting(true);
     try {
       const updated = await updateMaterial(material.id, {
@@ -205,6 +154,7 @@ function EditMaterialModalContent({
         ...(material.type === 'file' && file && { file }),
       });
 
+      isSubmittingRef.current = false;
       onSaved(updated);
       onClose();
     } catch (error) {
@@ -212,40 +162,49 @@ function EditMaterialModalContent({
         error instanceof Error ? error.message : 'Error al actualizar el material';
       setErrors(mapMaterialFieldErrors(message));
     } finally {
+      isSubmittingRef.current = false;
       setIsSubmitting(false);
     }
   };
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 backdrop-blur-sm px-4"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="edit-material-title"
-    >
-      <div
-        ref={dialogRef}
-        tabIndex={-1}
-        className="w-full max-w-xl max-h-[90vh] overflow-x-hidden overflow-y-auto rounded-2xl border border-[#2B332F] bg-[#1A201D] p-6 shadow-2xl outline-none"
+    <Dialog.Portal>
+      <Dialog.Overlay className="fixed inset-0 z-50 bg-black/65 backdrop-blur-sm" />
+      <Dialog.Content
+        onOpenAutoFocus={(e) => {
+          e.preventDefault();
+          nameInputRef.current?.focus();
+        }}
+        onEscapeKeyDown={(e) => {
+          if (isSubmitting) e.preventDefault();
+        }}
+        onPointerDownOutside={(e) => {
+          if (isSubmitting) e.preventDefault();
+        }}
+        onInteractOutside={(e) => {
+          if (isSubmitting) e.preventDefault();
+        }}
+        className="fixed left-1/2 top-1/2 z-50 w-[calc(100%-2rem)] max-w-xl max-h-[90vh] -translate-x-1/2 -translate-y-1/2 overflow-x-hidden overflow-y-auto rounded-2xl border border-[#2B332F] bg-[#1A201D] p-6 shadow-2xl outline-none"
       >
         <div className="flex items-start justify-between gap-4">
           <div>
-            <h2 id="edit-material-title" className="text-xl font-bold text-white">
+            <Dialog.Title className="text-xl font-bold text-white">
               Editar material
-            </h2>
-            <p className="mt-1 text-sm text-white/50">
+            </Dialog.Title>
+            <Dialog.Description className="mt-1 text-sm text-white/50">
               Modifica el nombre o el contenido actual del recurso.
-            </p>
+            </Dialog.Description>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            disabled={isSubmitting}
-            aria-label="Cerrar modal"
-            className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-white/40 hover:bg-white/5 hover:text-white transition-colors disabled:opacity-50 cursor-pointer"
-          >
-            <X className="w-4 h-4" />
-          </button>
+          <Dialog.Close asChild>
+            <button
+              type="button"
+              disabled={isSubmitting}
+              aria-label="Cerrar modal"
+              className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-white/40 hover:bg-white/5 hover:text-white transition-colors disabled:opacity-50 cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </Dialog.Close>
         </div>
 
         {errors.general && (
@@ -430,14 +389,15 @@ function EditMaterialModalContent({
           )}
 
           <div className="mt-6 flex flex-col-reverse sm:flex-row items-center justify-end gap-3 pt-4 border-t border-[#2B332F]">
-            <button
-              type="button"
-              onClick={onClose}
-              disabled={isSubmitting}
-              className="w-full sm:w-auto rounded-[10px] border border-[#2B332F] bg-transparent px-5 py-2.5 text-sm font-medium text-white/65 hover:bg-white/5 hover:text-white transition-colors disabled:opacity-50 cursor-pointer"
-            >
-              Cancelar
-            </button>
+            <Dialog.Close asChild>
+              <button
+                type="button"
+                disabled={isSubmitting}
+                className="w-full sm:w-auto rounded-[10px] border border-[#2B332F] bg-transparent px-5 py-2.5 text-sm font-medium text-white/65 hover:bg-white/5 hover:text-white transition-colors disabled:opacity-50 cursor-pointer"
+              >
+                Cancelar
+              </button>
+            </Dialog.Close>
             <button
               type="submit"
               disabled={isSubmitting}
@@ -447,7 +407,7 @@ function EditMaterialModalContent({
             </button>
           </div>
         </form>
-      </div>
-    </div>
+      </Dialog.Content>
+    </Dialog.Portal>
   );
 }
