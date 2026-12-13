@@ -307,6 +307,7 @@ test('updateMaterial uses JSON for metadata updates and FormData when replacing 
 test('YouTube thumbnail and stored material filename helpers stay pure and safe', () => {
   const state = createModules();
   const { getYoutubeThumbnailUrl } = state.load('utils/video-url');
+  const { isValidYoutubeWatchUrl } = state.load('lib/api-errors');
   const { getStoredFileLabel, mapApiMaterial } = state.load('utils/material-format');
   const before = state.calls.length;
 
@@ -322,16 +323,19 @@ test('YouTube thumbnail and stored material filename helpers stay pure and safe'
     getYoutubeThumbnailUrl('https://youtu.be/1234567890_?t=30'),
     'https://i.ytimg.com/vi/1234567890_/hqdefault.jpg',
   );
-  assert.equal(
-    getYoutubeThumbnailUrl('https://www.youtube.com/embed/ZXCVBNM1234'),
-    'https://i.ytimg.com/vi/ZXCVBNM1234/hqdefault.jpg',
-  );
-  assert.equal(
-    getYoutubeThumbnailUrl('https://evil.example.test/watch?v=dQw4w9WgXcQ'),
+
+  // /embed/ and non-HTTPS links are rejected by save validation and must not preview
+  const rejectedUrls = [
+    'https://www.youtube.com/embed/ZXCVBNM1234',
+    'http://www.youtube.com/watch?v=dQw4w9WgXcQ',
+    'https://evil.example.test/watch?v=dQw4w9WgXcQ',
+    'https://youtu.be/short',
     '',
-  );
-  assert.equal(getYoutubeThumbnailUrl('https://youtu.be/short'), '');
-  assert.equal(getYoutubeThumbnailUrl(''), '');
+  ];
+  for (const url of rejectedUrls) {
+    assert.equal(isValidYoutubeWatchUrl(url), false);
+    assert.equal(getYoutubeThumbnailUrl(url), '');
+  }
 
   assert.equal(
     getStoredFileLabel(

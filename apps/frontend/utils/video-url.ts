@@ -1,3 +1,5 @@
+import { isValidYoutubeWatchUrl } from '@/lib/api-errors';
+
 const YOUTUBE_ID_PATTERN = /^[\w-]{11}$/;
 
 export function extractYoutubeVideoId(youtubeUrl: string): string {
@@ -63,8 +65,18 @@ export function getEmbedUrl(youtubeUrl: string) {
   }
 }
 
-/** Builds the standard 16:9 YouTube thumbnail URL from a watch, share, or embed link. */
+/**
+ * Builds the standard 16:9 YouTube thumbnail URL using the same watch/youtu.be
+ * validation rule enforced when saving a class (`isValidYoutubeWatchUrl`).
+ *
+ * @param youtubeUrl - Raw YouTube URL entered by the administrator.
+ * @returns Standard `hqdefault.jpg` thumbnail URL, or an empty string when invalid.
+ */
 export function getYoutubeThumbnailUrl(youtubeUrl?: string | null): string {
-  const videoId = extractYoutubeVideoId(youtubeUrl || '');
+  const trimmed = youtubeUrl?.trim() || '';
+  if (!trimmed || !isValidYoutubeWatchUrl(trimmed)) {
+    return '';
+  }
+  const videoId = extractYoutubeVideoId(trimmed);
   return videoId ? `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg` : '';
 }
