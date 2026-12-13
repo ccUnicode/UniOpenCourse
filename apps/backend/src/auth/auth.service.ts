@@ -12,7 +12,7 @@ import bcrypt from 'bcrypt';
 import { JwtService } from '@nestjs/jwt';
 import { MailService } from '../mail/mail.service';
 import { ConfigService } from '@nestjs/config';
-import { createHash, randomBytes } from 'crypto';
+import { createHash, randomBytes, timingSafeEqual } from 'crypto';
 import { Prisma } from '../generated/prisma';
 import { GoogleUserPayload } from './strategies/google.strategy';
 
@@ -20,11 +20,34 @@ const GENERIC_RESEND_MESSAGE =
   'Si el correo existe y aún no está verificado, recibirás un enlace de verificación.';
 const MAX_REGISTER_ATTEMPTS = 2;
 const MAX_GOOGLE_USER_CREATE_ATTEMPTS = 5;
+const GOOGLE_AUTH_CODE_TTL_MS = 60_000;
+const MAX_PENDING_GOOGLE_CODES = 1000;
+const PKCE_CHALLENGE_REGEX = /^[A-Za-z0-9_-]{43,128}$/;
+
+export interface GoogleAuthSessionResult {
+  access_token: string;
+  user: {
+    user_id: number;
+    email: string;
+    username: string;
+    name: string;
+    last_name: string;
+    role: string;
+  };
+}
+
+interface PendingGoogleAuthCode {
+  codeChallenge: string;
+  expiresAt: number;
+  result: GoogleAuthSessionResult;
+}
 
 type UserWithRole = Prisma.UserGetPayload<{ include: { role: true } }>;
 
 @Injectable()
 export class AuthService {
+  private readonly googleAuthCodes = new Map<string, PendingGoogleAuthCode>();
+
   constructor(
     private prisma: PrismaService,
     private jwtService: JwtService,
@@ -433,7 +456,9 @@ export class AuthService {
    * @param googleUser Normalized profile returned by the Google strategy
    * @returns Signed access_token and public user details
    */
-  async validateGoogleUser(googleUser: GoogleUserPayload) {
+  async validateGoogleUser(
+    googleUser: GoogleUserPayload,
+  ): Promise<GoogleAuthSessionResult> {
     const email = googleUser.email.trim().toLowerCase();
 
     const existingUser = await this.prisma.user.findUnique({
@@ -462,6 +487,77 @@ export class AuthService {
         role: user.role.role_name,
       },
     };
+  }
+
+  /**
+   * Issues a short-lived, single-use authorization code bound to the initiating
+   * browser's PKCE `code_challenge` so the session JWT never travels in a URL.
+   */
+  createGoogleAuthCode(result: GoogleAuthSessionResult, codeChallenge: string): string {
+    if (!PKCE_CHALLENGE_REGEX.test(codeChallenge)) {
+      throw new BadRequestException('Parámetro code_challenge inválido');
+    }
+
+    const now = Date.now();
+    this.pruneExpiredGoogleAuthCodes(now);
+
+    if (this.googleAuthCodes.size >= MAX_PENDING_GOOGLE_CODES) {
+      const [oldestKey] = this.googleAuthCodes.keys();
+      if (oldestKey) {
+        this.googleAuthCodes.delete(oldestKey);
+      }
+    }
+
+    const rawCode = randomBytes(32).toString('base64url');
+    const codeHash = this.hashToken(rawCode);
+
+    this.googleAuthCodes.set(codeHash, {
+      codeChallenge,
+      expiresAt: now + GOOGLE_AUTH_CODE_TTL_MS,
+      result,
+    });
+
+    return rawCode;
+  }
+
+  /**
+   * Atomically consumes a single-use Google authorization code and verifies the
+   * browser's PKCE `code_verifier` before returning the session JWT.
+   */
+  exchangeGoogleAuthCode(code: string, codeVerifier: string): GoogleAuthSessionResult {
+    const now = Date.now();
+    this.pruneExpiredGoogleAuthCodes(now);
+
+    const codeHash = this.hashToken(code);
+    const entry = this.googleAuthCodes.get(codeHash);
+    this.googleAuthCodes.delete(codeHash);
+
+    if (!entry || entry.expiresAt <= now) {
+      throw new UnauthorizedException('Código de autorización inválido o expirado');
+    }
+
+    const computedChallenge = createHash('sha256')
+      .update(codeVerifier)
+      .digest('base64url');
+    const expectedBuf = Buffer.from(entry.codeChallenge, 'utf8');
+    const computedBuf = Buffer.from(computedChallenge, 'utf8');
+
+    if (
+      expectedBuf.length !== computedBuf.length ||
+      !timingSafeEqual(expectedBuf, computedBuf)
+    ) {
+      throw new UnauthorizedException('Código de autorización inválido o expirado');
+    }
+
+    return entry.result;
+  }
+
+  private pruneExpiredGoogleAuthCodes(now = Date.now()): void {
+    for (const [key, entry] of this.googleAuthCodes.entries()) {
+      if (entry.expiresAt <= now) {
+        this.googleAuthCodes.delete(key);
+      }
+    }
   }
 
   /**

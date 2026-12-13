@@ -69,8 +69,15 @@ export async function logout() {
   clearUserDisplayName();
 }
 
-/** Obtiene la URL absoluta para iniciar el flujo de autenticación con Google. */
-export function getGoogleAuthUrl(): string {
-  const apiBase = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001';
-  return `${apiBase}/auth/google`;
+/**
+ * Builds the internal Next.js URL that binds Google OAuth initiation to the browser.
+ *
+ * @param returnTo - Optional internal path to restore after authentication.
+ * @returns Relative URL to the frontend OAuth initiation handler.
+ */
+export function getGoogleAuthUrl(returnTo?: string): string {
+  if (!returnTo) {
+    return '/auth/google';
+  }
+  return `/auth/google?return_to=${encodeURIComponent(returnTo)}`;
 }

@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { SignJWT } from 'jose';
 import { createModules } from './load-module.mjs';
@@ -8,6 +9,7 @@ const req = createRequire(import.meta.url);
 const { NextRequest } = req('next/server');
 
 const TEST_SECRET = 'test-jwt-secret-key-32-chars-long!';
+const TEST_VERIFIER = 'browser-pkce-verifier-with-at-least-43-characters-123';
 
 /** Generates a signed JWT token for testing */
 async function generateToken(payload, secret = TEST_SECRET, expiresIn = '1h') {
@@ -18,27 +20,67 @@ async function generateToken(payload, secret = TEST_SECRET, expiresIn = '1h') {
     .sign(new TextEncoder().encode(secret));
 }
 
-test('getGoogleAuthUrl returns the configured API URL endpoint', () => {
-  const state = createModules({
-    env: { NEXT_PUBLIC_API_URL: 'https://api.uniopencourse.test' },
-  });
+function buildCallbackRequest(url, verifier = TEST_VERIFIER) {
+  const headers = verifier
+    ? { cookie: `google_oauth_verifier=${verifier}` }
+    : undefined;
+  return new NextRequest(url, headers ? { headers } : undefined);
+}
+
+test('getGoogleAuthUrl points to the internal browser-binding initiation route', () => {
+  const state = createModules();
   const auth = state.load('services/auth.service');
-  assert.equal(auth.getGoogleAuthUrl(), 'https://api.uniopencourse.test/auth/google');
+  assert.equal(auth.getGoogleAuthUrl(), '/auth/google');
+  assert.equal(auth.getGoogleAuthUrl('/cursos'), '/auth/google?return_to=%2Fcursos');
 });
 
-test('getGoogleAuthUrl falls back to localhost:3001 when NEXT_PUBLIC_API_URL is not set', () => {
+test('GET /auth/google stores HttpOnly PKCE verifier cookie and redirects to backend with SHA-256 code_challenge', () => {
   const state = createModules({
+    server: true,
+    env: { NEXT_PUBLIC_API_URL: 'https://api.uniopencourse.test' },
+  });
+  const startRoute = state.load('app/auth/google/route');
+
+  const request = new NextRequest('http://localhost:3000/auth/google?return_to=/cursos');
+  const response = startRoute.GET(request);
+
+  assert.equal(response.status, 307);
+
+  const verifierCookie = response.cookies.get('google_oauth_verifier');
+  assert.ok(verifierCookie, 'Debe emitir cookie HttpOnly google_oauth_verifier');
+  assert.equal(verifierCookie.httpOnly, true);
+  assert.equal(verifierCookie.sameSite, 'lax');
+  assert.equal(verifierCookie.path, '/auth/google/callback');
+  assert.ok(verifierCookie.value.length >= 43);
+
+  const expectedChallenge = createHash('sha256')
+    .update(verifierCookie.value)
+    .digest('base64url');
+  const location = new URL(response.headers.get('location'));
+  assert.equal(location.origin, 'https://api.uniopencourse.test');
+  assert.equal(location.pathname, '/auth/google');
+  assert.equal(location.searchParams.get('code_challenge'), expectedChallenge);
+  assert.equal(location.searchParams.get('return_to'), '/cursos');
+});
+
+test('GET /auth/google falls back to localhost:3001 when NEXT_PUBLIC_API_URL is empty', () => {
+  const state = createModules({
+    server: true,
     env: { NEXT_PUBLIC_API_URL: '' },
   });
-  const auth = state.load('services/auth.service');
-  assert.equal(auth.getGoogleAuthUrl(), 'http://localhost:3001/auth/google');
+  const startRoute = state.load('app/auth/google/route');
+
+  const response = startRoute.GET(new NextRequest('http://localhost:3000/auth/google'));
+  const location = new URL(response.headers.get('location'));
+  assert.equal(location.origin, 'http://localhost:3001');
+  assert.equal(location.pathname, '/auth/google');
 });
 
 test('callback redirects to login with google_auth_failed when error is present', async () => {
-  const state = createModules({ env: { JWT_SECRET: TEST_SECRET } });
+  const state = createModules({ server: true, env: { JWT_SECRET: TEST_SECRET } });
   const route = state.load('app/auth/google/callback/route');
 
-  const request = new NextRequest(
+  const request = buildCallbackRequest(
     'http://localhost:3000/auth/google/callback?error=access_denied',
   );
   const response = await route.GET(request);
@@ -49,35 +91,72 @@ test('callback redirects to login with google_auth_failed when error is present'
     'http://localhost:3000/login?error=google_auth_failed',
   );
   assert.equal(response.cookies.get('access_token'), undefined);
+  assert.equal(state.calls.length, 0);
 });
 
-test('callback redirects to login with google_auth_failed when token is missing', async () => {
-  const state = createModules({ env: { JWT_SECRET: TEST_SECRET } });
+test('callback redirects to login with google_auth_failed when code or browser verifier cookie is missing', async () => {
+  const state = createModules({ server: true, env: { JWT_SECRET: TEST_SECRET } });
   const route = state.load('app/auth/google/callback/route');
 
-  const request = new NextRequest('http://localhost:3000/auth/google/callback');
-  const response = await route.GET(request);
+  const missingCode = await route.GET(
+    buildCallbackRequest('http://localhost:3000/auth/google/callback'),
+  );
+  assert.equal(
+    missingCode.headers.get('location'),
+    'http://localhost:3000/login?error=google_auth_failed',
+  );
+
+  const differentBrowser = await route.GET(
+    buildCallbackRequest(
+      'http://localhost:3000/auth/google/callback?code=one-time-code-1234567890',
+      null,
+    ),
+  );
+  assert.equal(
+    differentBrowser.headers.get('location'),
+    'http://localhost:3000/login?error=google_auth_failed',
+  );
+  assert.equal(differentBrowser.cookies.get('access_token'), undefined);
+  assert.equal(state.calls.length, 0);
+});
+
+test('callback redirects to login with invalid_token when server-side code exchange is rejected', async () => {
+  const state = createModules({
+    server: true,
+    env: { JWT_SECRET: TEST_SECRET },
+    respond: () => Response.json({ message: 'Unauthorized' }, { status: 401 }),
+  });
+  const route = state.load('app/auth/google/callback/route');
+
+  const response = await route.GET(
+    buildCallbackRequest(
+      'http://localhost:3000/auth/google/callback?code=expired-or-used-code-12345',
+    ),
+  );
 
   assert.equal(response.status, 307);
   assert.equal(
     response.headers.get('location'),
-    'http://localhost:3000/login?error=google_auth_failed',
+    'http://localhost:3000/login?error=invalid_token',
   );
   assert.equal(response.cookies.get('access_token'), undefined);
 });
 
-test('callback redirects to login with invalid_token when token is tampered or signature fails', async () => {
-  const state = createModules({ env: { JWT_SECRET: TEST_SECRET } });
-  const route = state.load('app/auth/google/callback/route');
-
-  // Token signed with a different secret
+test('callback redirects to login with invalid_token when exchanged JWT signature fails', async () => {
   const foreignToken = await generateToken(
     { sub: 1, email: 'attacker@example.test', role: 'USER' },
     'wrong-secret-key-12345678901234',
   );
 
-  const request = new NextRequest(
-    `http://localhost:3000/auth/google/callback?token=${encodeURIComponent(foreignToken)}`,
+  const state = createModules({
+    server: true,
+    env: { JWT_SECRET: TEST_SECRET },
+    respond: () => Response.json({ access_token: foreignToken }),
+  });
+  const route = state.load('app/auth/google/callback/route');
+
+  const request = buildCallbackRequest(
+    'http://localhost:3000/auth/google/callback?code=one-time-code-1234567890',
   );
   const response = await route.GET(request);
 
@@ -89,20 +168,35 @@ test('callback redirects to login with invalid_token when token is tampered or s
   assert.equal(response.cookies.get('access_token'), undefined);
 });
 
-test('callback verifies JWT, sets access_token cookie, and redirects student to /dashboard', async () => {
-  const state = createModules({ env: { JWT_SECRET: TEST_SECRET } });
-  const route = state.load('app/auth/google/callback/route');
-
+test('callback redeems one-time code server-side, sets access_token cookie, clears verifier cookie, and redirects student to /dashboard', async () => {
   const token = await generateToken({
     sub: 42,
     email: 'estudiante@uni.edu.pe',
     role: 'USER',
   });
 
-  const request = new NextRequest(
-    `http://localhost:3000/auth/google/callback?token=${encodeURIComponent(token)}`,
+  const state = createModules({
+    server: true,
+    env: {
+      JWT_SECRET: TEST_SECRET,
+      API_URL: 'http://backend.internal:3001',
+    },
+    respond: () => Response.json({ access_token: token }),
+  });
+  const route = state.load('app/auth/google/callback/route');
+
+  const request = buildCallbackRequest(
+    'http://localhost:3000/auth/google/callback?code=single-use-code-1234567890',
   );
   const response = await route.GET(request);
+
+  assert.equal(state.calls.length, 1);
+  assert.equal(state.calls[0].url, 'http://backend.internal:3001/auth/google/exchange');
+  assert.equal(state.calls[0].options.method, 'POST');
+  assert.deepEqual(JSON.parse(state.calls[0].options.body), {
+    code: 'single-use-code-1234567890',
+    code_verifier: TEST_VERIFIER,
+  });
 
   assert.equal(response.status, 307);
   assert.equal(
@@ -117,20 +211,27 @@ test('callback verifies JWT, sets access_token cookie, and redirects student to 
   assert.equal(cookie.sameSite, 'lax');
   assert.equal(cookie.path, '/');
   assert.equal(cookie.maxAge, 86400);
+
+  const clearedVerifier = response.cookies.get('google_oauth_verifier');
+  assert.equal(clearedVerifier?.maxAge, 0);
 });
 
 test('callback redirects admin user to /admin/cursos', async () => {
-  const state = createModules({ env: { JWT_SECRET: TEST_SECRET } });
-  const route = state.load('app/auth/google/callback/route');
-
   const adminToken = await generateToken({
     sub: 1,
     email: 'admin@uniopencourse.com',
     role: 'ADMIN',
   });
 
-  const request = new NextRequest(
-    `http://localhost:3000/auth/google/callback?token=${encodeURIComponent(adminToken)}`,
+  const state = createModules({
+    server: true,
+    env: { JWT_SECRET: TEST_SECRET },
+    respond: () => Response.json({ access_token: adminToken }),
+  });
+  const route = state.load('app/auth/google/callback/route');
+
+  const request = buildCallbackRequest(
+    'http://localhost:3000/auth/google/callback?code=admin-single-use-code-12345',
   );
   const response = await route.GET(request);
 
@@ -143,17 +244,21 @@ test('callback redirects admin user to /admin/cursos', async () => {
 });
 
 test('callback respects safe internal return_to destination', async () => {
-  const state = createModules({ env: { JWT_SECRET: TEST_SECRET } });
-  const route = state.load('app/auth/google/callback/route');
-
   const token = await generateToken({
     sub: 42,
     email: 'estudiante@uni.edu.pe',
     role: 'USER',
   });
 
-  const request = new NextRequest(
-    `http://localhost:3000/auth/google/callback?token=${encodeURIComponent(token)}&return_to=/cursos`,
+  const state = createModules({
+    server: true,
+    env: { JWT_SECRET: TEST_SECRET },
+    respond: () => Response.json({ access_token: token }),
+  });
+  const route = state.load('app/auth/google/callback/route');
+
+  const request = buildCallbackRequest(
+    'http://localhost:3000/auth/google/callback?code=single-use-code-1234567890&return_to=/cursos',
   );
   const response = await route.GET(request);
 
@@ -165,23 +270,27 @@ test('callback respects safe internal return_to destination', async () => {
 });
 
 test('callback prevents open redirects and falls back to /dashboard safely', async () => {
-  const state = createModules({ env: { JWT_SECRET: TEST_SECRET } });
-  const route = state.load('app/auth/google/callback/route');
-
   const token = await generateToken({
     sub: 42,
     email: 'estudiante@uni.edu.pe',
     role: 'USER',
   });
 
-  // Intentos de open redirect
+  const state = createModules({
+    server: true,
+    env: { JWT_SECRET: TEST_SECRET },
+    respond: () => Response.json({ access_token: token }),
+  });
+  const route = state.load('app/auth/google/callback/route');
+
+  // Open redirect attempts
   const maliciousUrls = [
-    'http://localhost:3000/auth/google/callback?token=' + encodeURIComponent(token) + '&return_to=//evil.com',
-    'http://localhost:3000/auth/google/callback?token=' + encodeURIComponent(token) + '&return_to=https://attacker.com',
+    'http://localhost:3000/auth/google/callback?code=code-12345678901234567890&return_to=//evil.com',
+    'http://localhost:3000/auth/google/callback?code=code-12345678901234567890&return_to=https://attacker.com',
   ];
 
   for (const url of maliciousUrls) {
-    const request = new NextRequest(url);
+    const request = buildCallbackRequest(url);
     const response = await route.GET(request);
     assert.equal(
       response.headers.get('location'),

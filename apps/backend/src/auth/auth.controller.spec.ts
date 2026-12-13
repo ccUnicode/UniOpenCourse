@@ -1,12 +1,16 @@
 import type { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { ThrottlerModule } from '@nestjs/throttler';
+import cookieParser from 'cookie-parser';
+import { createHash } from 'node:crypto';
 import type { Server } from 'node:http';
 import request from 'supertest';
 import { AuthController } from './auth.controller';
 import { AuthService } from './auth.service';
 import { ConfigService } from '@nestjs/config';
-import type { Request, Response } from 'express';
+import { GoogleStrategy } from './strategies/google.strategy';
+import type { GoogleOAuthRequest } from './guards/google-auth.guard';
+import type { Response } from 'express';
 
 describe('AuthController', () => {
   let controller: AuthController;
@@ -18,6 +22,8 @@ describe('AuthController', () => {
     verifyEmail: jest.fn(),
     resendVerificationEmail: jest.fn(),
     validateGoogleUser: jest.fn(),
+    createGoogleAuthCode: jest.fn(),
+    exchangeGoogleAuthCode: jest.fn(),
     logout: jest.fn(),
   };
 
@@ -26,15 +32,25 @@ describe('AuthController', () => {
       imports: [ThrottlerModule.forRoot([{ ttl: 600_000, limit: 5 }])],
       controllers: [AuthController],
       providers: [
+        GoogleStrategy,
         { provide: AuthService, useValue: mockAuthService },
         {
           provide: ConfigService,
-          useValue: { get: jest.fn().mockReturnValue('http://localhost:3000') },
+          useValue: {
+            get: jest.fn().mockReturnValue('http://localhost:3000'),
+            getOrThrow: jest.fn((key: string) => {
+              if (key === 'GOOGLE_CALLBACK_URL') {
+                return 'http://localhost:3001/auth/google/callback';
+              }
+              return `mock-${key.toLowerCase()}`;
+            }),
+          },
         },
       ],
     }).compile();
     controller = module.get<AuthController>(AuthController);
     app = module.createNestApplication<INestApplication<Server>>();
+    app.use(cookieParser());
     await app.init();
   });
 
@@ -54,6 +70,7 @@ describe('AuthController', () => {
     ['register', 'register'],
     ['verify-email', 'verifyEmail'],
     ['resend-verification', 'resendVerificationEmail'],
+    ['google/exchange', 'exchangeGoogleAuthCode'],
   ] as const)(
     'rejects an empty body on %s before calling the service',
     async (route, method) => {
@@ -70,12 +87,62 @@ describe('AuthController', () => {
     expect(mockAuthService.login).toHaveBeenCalledWith(body);
   });
 
-  it('googleAuth should be defined', () => {
-    expect(typeof controller.googleAuth).toBe('function');
+  describe('googleAuth & state validation', () => {
+    const verifier = 'browser-bound-verifier-string-with-at-least-43-characters';
+    const challenge = createHash('sha256').update(verifier).digest('base64url');
+
+    it('rejects GET /auth/google when code_challenge is missing', async () => {
+      await request(app.getHttpServer()).get('/auth/google').expect(400);
+    });
+
+    it('sets HttpOnly state and challenge cookies and includes state in Google redirect URL', async () => {
+      const res = await request(app.getHttpServer())
+        .get(`/auth/google?code_challenge=${encodeURIComponent(challenge)}`)
+        .expect(302);
+
+      const location = res.headers.location;
+      expect(location).toContain('https://accounts.google.com/o/oauth2/v2/auth');
+
+      const redirectUrl = new URL(location);
+      const stateInUrl = redirectUrl.searchParams.get('state');
+      expect(stateInUrl).toBeTruthy();
+
+      const rawCookies = res.headers['set-cookie'] as string | string[] | undefined;
+      const setCookies: string[] = Array.isArray(rawCookies)
+        ? rawCookies
+        : rawCookies
+          ? [rawCookies]
+          : [];
+      expect(
+        setCookies.some(
+          (c) =>
+            c.startsWith(`google_oauth_state=${stateInUrl};`) && c.includes('HttpOnly'),
+        ),
+      ).toBe(true);
+      expect(
+        setCookies.some(
+          (c) =>
+            c.startsWith(`google_oauth_challenge=${challenge};`) &&
+            c.includes('HttpOnly'),
+        ),
+      ).toBe(true);
+    });
+
+    it('rejects GET /auth/google/callback when state is missing or does not match cookie', async () => {
+      await request(app.getHttpServer())
+        .get('/auth/google/callback?code=google-code&state=forged-state')
+        .set(
+          'Cookie',
+          `google_oauth_state=expected-state; google_oauth_challenge=${challenge}`,
+        )
+        .expect(401);
+
+      expect(mockAuthService.validateGoogleUser).not.toHaveBeenCalled();
+    });
   });
 
   describe('googleAuthCallback', () => {
-    it('should validate Google user, set cookie and redirect to frontend', async () => {
+    it('validates Google user and redirects with a single-use code instead of exposing JWT', async () => {
       const mockGoogleUser = {
         email: 'test@gmail.com',
         firstName: 'Test',
@@ -93,10 +160,17 @@ describe('AuthController', () => {
           role: 'USER',
         },
       };
+      const challenge = createHash('sha256')
+        .update('valid-pkce-verifier-with-43-characters-minimum-length')
+        .digest('base64url');
 
       mockAuthService.validateGoogleUser.mockResolvedValue(mockAuthResult);
+      mockAuthService.createGoogleAuthCode.mockReturnValue('one-time-code-xyz');
 
-      const req = { user: mockGoogleUser } as unknown as Request;
+      const req = {
+        user: mockGoogleUser,
+        oauthCodeChallenge: challenge,
+      } as unknown as GoogleOAuthRequest;
       const mockCookie = jest.fn();
       const mockRedirect = jest.fn();
       const res = {
@@ -107,18 +181,34 @@ describe('AuthController', () => {
       await controller.googleAuthCallback(req, res);
 
       expect(mockAuthService.validateGoogleUser).toHaveBeenCalledWith(mockGoogleUser);
-      expect(mockCookie).toHaveBeenCalledWith(
-        'access_token',
-        'jwt-access-token-abc',
-        expect.objectContaining({
-          httpOnly: true,
-          sameSite: 'lax',
-          path: '/',
-        }) as unknown as Record<string, unknown>,
+      expect(mockAuthService.createGoogleAuthCode).toHaveBeenCalledWith(
+        mockAuthResult,
+        challenge,
       );
+      expect(mockCookie).not.toHaveBeenCalled();
       expect(mockRedirect).toHaveBeenCalledWith(
-        'http://localhost:3000/auth/google/callback?token=jwt-access-token-abc',
+        'http://localhost:3000/auth/google/callback?code=one-time-code-xyz',
       );
+    });
+  });
+
+  describe('POST /auth/google/exchange', () => {
+    it('exchanges a valid code and code_verifier for the session payload', async () => {
+      const code = 'valid-one-time-authorization-code-12345';
+      const verifier = 'browser-bound-verifier-string-with-at-least-43-characters';
+      const expected = {
+        access_token: 'jwt-session-token',
+        user: { user_id: 1, email: 'test@gmail.com', role: 'USER' },
+      };
+      mockAuthService.exchangeGoogleAuthCode.mockReturnValueOnce(expected);
+
+      const res = await request(app.getHttpServer())
+        .post('/auth/google/exchange')
+        .send({ code, code_verifier: verifier })
+        .expect(201);
+
+      expect(mockAuthService.exchangeGoogleAuthCode).toHaveBeenCalledWith(code, verifier);
+      expect(res.body).toEqual(expected);
     });
   });
 

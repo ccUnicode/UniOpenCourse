@@ -62,7 +62,8 @@ El proyecto sigue una arquitectura modular y separada por responsabilidades:
 | `/login`                | Inicio de sesión de usuario (correo o username)                    |
 | `/registro`             | Registro de cuenta; tras éxito muestra pantalla “Revisa tu correo” |
 | `/verificar-email`      | Verificación automática al abrir el enlace del correo (`?token=`)  |
-| `/auth/google/callback` | Callback de retorno Google OAuth; setea cookie y va a `/dashboard` |
+| `/auth/google`          | Inicio Google OAuth; genera `code_verifier` PKCE y va al backend   |
+| `/auth/google/callback` | Callback Google OAuth; canjea `code` en servidor y setea cookie    |
 
 ### Administración
 
@@ -307,7 +308,8 @@ Detalle del backend: [`backend.md`](./backend.md) (módulos Auth y Mail). Contra
 | `middleware.ts`                             | Protección de rutas `/admin/*`                         |
 | `components/logout-button.tsx`              | Cierra sesión y redirige a `/`                         |
 | `components/auth/google-sign-in-button.tsx` | Botón reutilizable de inicio de sesión con Google      |
-| `app/auth/google/callback/route.ts`         | Callback de Google OAuth; valida token y setea cookie  |
+| `app/auth/google/route.ts`                  | Inicia Google OAuth ligando el navegador con PKCE      |
+| `app/auth/google/callback/route.ts`         | Canjea `code` en servidor, valida JWT y setea cookie   |
 
 ### Cookie `access_token`
 
@@ -347,7 +349,7 @@ El enlace al login administrativo permanece en el © del footer.
 **Logout** — `LogoutButton` → `auth.service.ts` → borra cookie mediante el handler;
 tras éxito limpia el nombre de `localStorage` con `user-session.ts` → `/`.
 
-**Google OAuth (Federado)** — Botón en `/login` y `/registro` → redirige a backend `${NEXT_PUBLIC_API_URL}/auth/google` → retorno a `/auth/google/callback?token=...` valida firma de JWT, emite cookie `access_token` y redirige a `/dashboard` (o `/admin/cursos`). Si hay error redirige a `/login?error=google_auth_failed`.
+**Google OAuth (Federado)** — Botón en `/login` y `/registro` → `/auth/google` guarda `google_oauth_verifier` (cookie `HttpOnly`) y redirige a `${NEXT_PUBLIC_API_URL}/auth/google?code_challenge=...` → el backend valida `state` al volver de Google y redirige a `/auth/google/callback?code=...` → Next.js canjea el código de un solo uso servidor-a-servidor (`POST /auth/google/exchange`) enviando `code_verifier`, valida el JWT, emite la cookie `access_token` y redirige a `/dashboard` (o `/admin/cursos`). Si hay error redirige a `/login?error=google_auth_failed`.
 
 **Middleware** — Protege `/admin/*` (JWT + rol `ADMIN`) y permite `/dashboard` a
 ambos roles con JWT válido. Las cookies ausentes o vencidas requieren login.
