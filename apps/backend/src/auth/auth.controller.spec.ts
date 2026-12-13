@@ -87,9 +87,13 @@ describe('AuthController', () => {
     expect(mockAuthService.login).toHaveBeenCalledWith(body);
   });
 
-  describe('googleAuth & state validation', () => {
+  describe('googleAuth, state validation & cancellation', () => {
     const verifier = 'browser-bound-verifier-string-with-at-least-43-characters';
     const challenge = createHash('sha256').update(verifier).digest('base64url');
+
+    afterEach(() => {
+      jest.restoreAllMocks();
+    });
 
     it('rejects GET /auth/google when code_challenge is missing', async () => {
       await request(app.getHttpServer()).get('/auth/google').expect(400);
@@ -128,15 +132,85 @@ describe('AuthController', () => {
       ).toBe(true);
     });
 
-    it('rejects GET /auth/google/callback when state is missing or does not match cookie', async () => {
-      await request(app.getHttpServer())
+    it('redirects to frontend /login?error=google_auth_failed and clears cookies when user cancels in Google', async () => {
+      const startRes = await request(app.getHttpServer())
+        .get(`/auth/google?code_challenge=${encodeURIComponent(challenge)}`)
+        .expect(302);
+
+      const stateInUrl = new URL(startRes.headers.location).searchParams.get('state');
+      const rawStartCookies = startRes.headers['set-cookie'] as
+        | string
+        | string[]
+        | undefined;
+      const startCookies: string[] = Array.isArray(rawStartCookies)
+        ? rawStartCookies
+        : rawStartCookies
+          ? [rawStartCookies]
+          : [];
+      const cookieHeader = startCookies.map((c) => c.split(';')[0]).join('; ');
+
+      const cancelRes = await request(app.getHttpServer())
+        .get(
+          `/auth/google/callback?error=access_denied&state=${encodeURIComponent(stateInUrl ?? '')}`,
+        )
+        .set('Cookie', cookieHeader)
+        .expect(302);
+
+      expect(cancelRes.headers.location).toBe(
+        'http://localhost:3000/login?error=google_auth_failed',
+      );
+      expect(mockAuthService.validateGoogleUser).not.toHaveBeenCalled();
+      expect(mockAuthService.createGoogleAuthCode).not.toHaveBeenCalled();
+
+      const rawCancelCookies = cancelRes.headers['set-cookie'] as
+        | string
+        | string[]
+        | undefined;
+      const cancelCookies: string[] = Array.isArray(rawCancelCookies)
+        ? rawCancelCookies
+        : rawCancelCookies
+          ? [rawCancelCookies]
+          : [];
+      expect(cancelCookies.some((c) => c.startsWith('google_oauth_state=;'))).toBe(true);
+      expect(cancelCookies.some((c) => c.startsWith('google_oauth_challenge=;'))).toBe(
+        true,
+      );
+      expect(cancelCookies.some((c) => c.startsWith('access_token='))).toBe(false);
+    });
+
+    it('redirects to frontend /login?error=google_auth_failed when state is missing or does not match cookie', async () => {
+      const res = await request(app.getHttpServer())
         .get('/auth/google/callback?code=google-code&state=forged-state')
         .set(
           'Cookie',
           `google_oauth_state=expected-state; google_oauth_challenge=${challenge}`,
         )
-        .expect(401);
+        .expect(302);
 
+      expect(res.headers.location).toBe(
+        'http://localhost:3000/login?error=google_auth_failed',
+      );
+      expect(mockAuthService.validateGoogleUser).not.toHaveBeenCalled();
+    });
+
+    it('redirects to frontend /login?error=google_auth_failed when Passport fails token exchange', async () => {
+      jest
+        .spyOn(GoogleStrategy.prototype, 'authenticate')
+        .mockImplementation(function (this: { fail: (challenge?: unknown) => void }) {
+          this.fail({ message: 'Failed to obtain access token' });
+        });
+
+      const res = await request(app.getHttpServer())
+        .get('/auth/google/callback?code=expired-google-code&state=valid-state')
+        .set(
+          'Cookie',
+          `google_oauth_state=valid-state; google_oauth_challenge=${challenge}`,
+        )
+        .expect(302);
+
+      expect(res.headers.location).toBe(
+        'http://localhost:3000/login?error=google_auth_failed',
+      );
       expect(mockAuthService.validateGoogleUser).not.toHaveBeenCalled();
     });
   });

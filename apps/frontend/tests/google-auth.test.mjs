@@ -76,24 +76,6 @@ test('GET /auth/google falls back to localhost:3001 when NEXT_PUBLIC_API_URL is 
   assert.equal(location.pathname, '/auth/google');
 });
 
-test('callback redirects to login with google_auth_failed when error is present', async () => {
-  const state = createModules({ server: true, env: { JWT_SECRET: TEST_SECRET } });
-  const route = state.load('app/auth/google/callback/route');
-
-  const request = buildCallbackRequest(
-    'http://localhost:3000/auth/google/callback?error=access_denied',
-  );
-  const response = await route.GET(request);
-
-  assert.equal(response.status, 307);
-  assert.equal(
-    response.headers.get('location'),
-    'http://localhost:3000/login?error=google_auth_failed',
-  );
-  assert.equal(response.cookies.get('access_token'), undefined);
-  assert.equal(state.calls.length, 0);
-});
-
 test('callback redirects to login with google_auth_failed when code or browser verifier cookie is missing', async () => {
   const state = createModules({ server: true, env: { JWT_SECRET: TEST_SECRET } });
   const route = state.load('app/auth/google/callback/route');

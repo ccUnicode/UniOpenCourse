@@ -26,8 +26,14 @@ export interface GoogleOAuthRequest extends Request {
   oauthState?: string;
   oauthCodeChallenge?: string;
   oauthReturnTo?: string;
+  oauthFailed?: boolean;
 }
 
+/**
+ * Builds the shared cookie attributes for temporary Google OAuth handshake cookies.
+ *
+ * @returns Express cookie options scoped to the backend callback path.
+ */
 function getOAuthCookieBaseOptions(): CookieOptions {
   return {
     httpOnly: true,
@@ -37,6 +43,13 @@ function getOAuthCookieBaseOptions(): CookieOptions {
   };
 }
 
+/**
+ * Reads a named cookie from `cookie-parser` output or falls back to the raw `Cookie` header.
+ *
+ * @param req - Incoming Express request.
+ * @param name - Cookie name to extract.
+ * @returns Decoded cookie value or an empty string when absent.
+ */
 function readCookie(req: Request, name: string): string {
   const fromParser = (req.cookies as Record<string, unknown> | undefined)?.[name];
   if (typeof fromParser === 'string') {
@@ -64,6 +77,13 @@ function readCookie(req: Request, name: string): string {
   return '';
 }
 
+/**
+ * Compares two non-empty UTF-8 strings in constant time.
+ *
+ * @param a - First string to compare.
+ * @param b - Second string to compare.
+ * @returns `true` only when both strings are non-empty and identical.
+ */
 function safeEqualStrings(a: string, b: string): boolean {
   if (!a || !b) {
     return false;
@@ -74,20 +94,32 @@ function safeEqualStrings(a: string, b: string): boolean {
 }
 
 /**
+ * Determines whether the current execution targets the Google OAuth callback route.
+ *
+ * @param context - NestJS execution context.
+ * @param req - Express request instance.
+ * @returns `true` when handling `/auth/google/callback`.
+ */
+function isCallbackExecution(context: ExecutionContext, req: Request): boolean {
+  return (
+    context.getHandler().name === 'googleAuthCallback' ||
+    Boolean(req.path?.endsWith('/callback'))
+  );
+}
+
+/**
  * Authentication guard for Google OAuth 2.0 routes.
  * Generates and binds CSRF `state` + browser PKCE `code_challenge` cookies on start,
- * validates `state` in constant time on callback, and normalizes auth errors.
+ * validates `state` in constant time on callback, and flags cancellations or OAuth
+ * failures on the callback so the controller can redirect cleanly to `/login`.
  */
 @Injectable()
 export class GoogleAuthGuard extends AuthGuard('google') {
-  override canActivate(context: ExecutionContext) {
+  override async canActivate(context: ExecutionContext): Promise<boolean> {
     const http = context.switchToHttp();
     const req = http.getRequest<GoogleOAuthRequest>();
     const res = http.getResponse<Response>();
-    const isCallback =
-      context.getHandler().name === 'googleAuthCallback' ||
-      req.path?.endsWith('/callback');
-
+    const isCallback = isCallbackExecution(context, req);
     const baseCookieOptions = getOAuthCookieBaseOptions();
 
     if (!isCallback) {
@@ -116,7 +148,7 @@ export class GoogleAuthGuard extends AuthGuard('google') {
       }
 
       req.oauthState = state;
-      return super.canActivate(context);
+      return (await super.canActivate(context)) as boolean;
     }
 
     const cookieState = readCookie(req, GOOGLE_OAUTH_STATE_COOKIE);
@@ -127,13 +159,18 @@ export class GoogleAuthGuard extends AuthGuard('google') {
     res.clearCookie(GOOGLE_OAUTH_CHALLENGE_COOKIE, baseCookieOptions);
     res.clearCookie(GOOGLE_OAUTH_RETURN_TO_COOKIE, baseCookieOptions);
 
+    const oauthError = typeof req.query?.error === 'string' ? req.query.error : '';
+    const googleCode = typeof req.query?.code === 'string' ? req.query.code : '';
     const queryState = typeof req.query?.state === 'string' ? req.query.state : '';
 
     if (
+      oauthError ||
+      !googleCode ||
       !safeEqualStrings(queryState, cookieState) ||
       !PKCE_CHALLENGE_REGEX.test(cookieChallenge)
     ) {
-      throw new UnauthorizedException('Estado OAuth inválido o expirado');
+      req.oauthFailed = true;
+      return true;
     }
 
     req.oauthCodeChallenge = cookieChallenge;
@@ -141,7 +178,13 @@ export class GoogleAuthGuard extends AuthGuard('google') {
       req.oauthReturnTo = cookieReturnTo;
     }
 
-    return super.canActivate(context);
+    try {
+      await super.canActivate(context);
+    } catch {
+      req.oauthFailed = true;
+    }
+
+    return true;
   }
 
   override getAuthenticateOptions(context: ExecutionContext) {
@@ -152,8 +195,18 @@ export class GoogleAuthGuard extends AuthGuard('google') {
     return { session: false };
   }
 
-  override handleRequest<TUser = unknown>(err: unknown, user: TUser): TUser {
+  override handleRequest<TUser = unknown>(
+    err: unknown,
+    user: TUser,
+    _info: unknown,
+    context: ExecutionContext,
+  ): TUser {
+    const req = context.switchToHttp().getRequest<GoogleOAuthRequest>();
     if (err || !user) {
+      if (isCallbackExecution(context, req)) {
+        req.oauthFailed = true;
+        return undefined as TUser;
+      }
       throw (
         (err as Error) || new UnauthorizedException('No se pudo autenticar con Google')
       );

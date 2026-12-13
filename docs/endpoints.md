@@ -1107,20 +1107,16 @@ Público.
 
 ### Parámetros de consulta (Query)
 
-| Parámetro | Tipo   | Requerido | Descripción                                                        |
-| --------- | ------ | --------- | ------------------------------------------------------------------ |
-| code      | string | Sí        | Código de autorización temporal de Google para el canje.          |
-| state     | string | Sí        | Estado CSRF emitido al iniciar el flujo OAuth.                     |
+| Parámetro | Tipo   | Requerido | Descripción                                                              |
+| --------- | ------ | --------- | ------------------------------------------------------------------------ |
+| code      | string | No        | Código de autorización temporal emitido por Google al aprobar acceso.    |
+| state     | string | No        | Estado CSRF emitido al iniciar el flujo OAuth.                           |
+| error     | string | No        | Código de error OAuth devuelto por Google (p. ej. `access_denied`).      |
 
 ### Respuesta 302 (Redirección)
 
-Limpia las cookies temporales de OAuth y redirige a `${FRONTEND_URL}/auth/google/callback?code=<CODIGO_UN_SOLO_USO>`.
-
-### Errores
-
-| Código | Caso                                                                          |
-| ------ | ----------------------------------------------------------------------------- |
-| 401    | Error si `state` es inválido/ausente, el usuario cancela o falla el canje.    |
+- **Éxito:** Limpia las cookies temporales de OAuth y redirige a `${FRONTEND_URL}/auth/google/callback?code=<CODIGO_UN_SOLO_USO>`.
+- **Cancelación o fallo de autenticación/state:** Limpia las cookies temporales de OAuth y redirige a `${FRONTEND_URL}/login?error=google_auth_failed`.
 
 ---
 

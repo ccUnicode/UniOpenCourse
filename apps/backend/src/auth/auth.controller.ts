@@ -6,7 +6,6 @@ import {
   UseGuards,
   Req,
   Res,
-  UnauthorizedException,
   UsePipes,
   ValidationPipe,
 } from '@nestjs/common';
@@ -75,32 +74,41 @@ export class AuthController {
 
   /**
    * Google OAuth 2.0 callback handler.
-   * Validates or registers the user and redirects to the frontend with a
-   * short-lived, browser-bound single-use code (never exposing the JWT in URLs).
+   * Redirects the browser to `/login?error=google_auth_failed` when the user cancels
+   * consent or OAuth validation fails; otherwise issues a short-lived, browser-bound
+   * single-use authorization code and redirects to the frontend callback.
    */
   @Get('google/callback')
   @UseGuards(GoogleAuthGuard)
   async googleAuthCallback(@Req() req: GoogleOAuthRequest, @Res() res: Response) {
-    if (!req.oauthCodeChallenge) {
-      throw new UnauthorizedException('Estado OAuth inválido o expirado');
-    }
-
-    const googleUser = req.user as GoogleUserPayload;
-    const result = await this.authService.validateGoogleUser(googleUser);
-    const code = this.authService.createGoogleAuthCode(result, req.oauthCodeChallenge);
-
     const frontendUrl = this.configService.get<string>(
       'FRONTEND_URL',
       'http://localhost:3000',
     );
+    const loginFailureUrl = new URL(
+      '/login?error=google_auth_failed',
+      frontendUrl,
+    ).toString();
 
-    const callbackUrl = new URL('/auth/google/callback', frontendUrl);
-    callbackUrl.searchParams.set('code', code);
-    if (req.oauthReturnTo) {
-      callbackUrl.searchParams.set('return_to', req.oauthReturnTo);
+    const googleUser = req.user as GoogleUserPayload | undefined;
+    if (req.oauthFailed || !googleUser || !req.oauthCodeChallenge) {
+      return res.redirect(loginFailureUrl);
     }
 
-    return res.redirect(callbackUrl.toString());
+    try {
+      const result = await this.authService.validateGoogleUser(googleUser);
+      const code = this.authService.createGoogleAuthCode(result, req.oauthCodeChallenge);
+
+      const callbackUrl = new URL('/auth/google/callback', frontendUrl);
+      callbackUrl.searchParams.set('code', code);
+      if (req.oauthReturnTo) {
+        callbackUrl.searchParams.set('return_to', req.oauthReturnTo);
+      }
+
+      return res.redirect(callbackUrl.toString());
+    } catch {
+      return res.redirect(loginFailureUrl);
+    }
   }
 
   /**

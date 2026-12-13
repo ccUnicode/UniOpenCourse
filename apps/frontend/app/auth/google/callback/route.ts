@@ -86,10 +86,9 @@ export async function GET(request: NextRequest) {
   const { searchParams } = new URL(request.url);
   const frontendOrigin = resolveFrontendOrigin(request.url);
   const code = searchParams.get('code');
-  const error = searchParams.get('error');
   const codeVerifier = request.cookies.get(GOOGLE_OAUTH_VERIFIER_COOKIE)?.value;
 
-  if (error || !code || !codeVerifier) {
+  if (!code || !codeVerifier) {
     return clearVerifierCookie(
       NextResponse.redirect(
         new URL('/login?error=google_auth_failed', frontendOrigin),

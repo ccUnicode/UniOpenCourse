@@ -25,7 +25,7 @@ Se implementó el flujo de autenticación federada mediante **Google OAuth 2.0**
 1. **Estrategia y Guardián Dedicados (`GoogleStrategy` y `GoogleAuthGuard`):**
    - Se encapsuló la configuración y el handshake de OAuth en `GoogleStrategy`, inyectando las credenciales (`GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_CALLBACK_URL`) mediante `ConfigService`.
    - Se configuraron los scopes mínimos necesarios (`email`, `profile`) para no solicitar permisos invasivos al usuario.
-   - `GoogleAuthGuard` intercepta los errores del flujo (como la cancelación por parte del usuario) para devolver respuestas controladas en español (`UnauthorizedException`).
+   - `GoogleAuthGuard` valida `state` y captura errores o cancelaciones del usuario en el callback de Google para limpiar las cookies temporales y redirigir de forma controlada a `${FRONTEND_URL}/login?error=google_auth_failed`.
 
 2. **Patrón Find-or-Create en `AuthService`:**
    - Si el correo ya existe en la base de datos: se reutiliza el registro existente. Si el usuario se había registrado previamente pero no había completado la verificación por correo, se actualiza automáticamente a `email_verified = true` (dado que Google ya certificó la propiedad del correo), manteniendo intacta su contraseña local.
