@@ -68,3 +68,16 @@ export async function logout() {
   if (!response.ok) throw new Error('No se pudo cerrar la sesión');
   clearUserDisplayName();
 }
+
+/**
+ * Builds the internal Next.js URL that binds Google OAuth initiation to the browser.
+ *
+ * @param returnTo - Optional internal path to restore after authentication.
+ * @returns Relative URL to the frontend OAuth initiation handler.
+ */
+export function getGoogleAuthUrl(returnTo?: string): string {
+  if (!returnTo) {
+    return '/auth/google';
+  }
+  return `/auth/google?return_to=${encodeURIComponent(returnTo)}`;
+}

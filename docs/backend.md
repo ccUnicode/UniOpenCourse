@@ -321,6 +321,7 @@ Gestionar el registro de usuarios, la verificación de correo electrónico, la a
 - `src/auth/dto/login.dto.ts`
 - `src/auth/dto/verify-email.dto.ts`
 - `src/auth/dto/resend-verification.dto.ts`
+- `src/auth/dto/google-code-exchange.dto.ts`
 - `src/auth/strategies/jwt.strategy.ts`
 - `src/auth/strategies/google.strategy.ts`
 - `src/auth/guards/jwt-auth.guard.ts`
@@ -338,7 +339,7 @@ Gestionar el registro de usuarios, la verificación de correo electrónico, la a
 - **Reenvío:** Protegido por rate-limit (máximo 5 solicitudes por IP cada 10 min) y un cooldown por usuario. Responde siempre con el mismo mensaje genérico para mitigar enumeración de usuarios.
 - **Login:** Acepta email o username (búsqueda case-insensitive). Exige que el correo esté verificado para usuarios regulares.
 - **JWT:** Caduca en 1 día. El `JwtStrategy` extrae el token preferentemente del header `Authorization: Bearer` o de la cookie `access_token`.
-- **Google OAuth:** Permite autenticación federada. Si el usuario es nuevo lo registra con rol `USER` y correo verificado; si ya existía, valida la cuenta sin alterar su contraseña local. Emite la cookie HttpOnly `access_token`.
+- **Google OAuth:** Permite autenticación federada validando `state` contra CSRF. Si el usuario es nuevo lo registra con rol `USER` y correo verificado; si ya existía, valida la cuenta. Entrega un código temporal de un solo uso ligado al navegador (PKCE) que el frontend canjea servidor-a-servidor en `POST /auth/google/exchange` antes de emitir la cookie HttpOnly `access_token`.
 
 ### Dependencias
 

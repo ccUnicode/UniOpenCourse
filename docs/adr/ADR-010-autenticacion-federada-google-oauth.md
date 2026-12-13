@@ -25,7 +25,7 @@ Se implementó el flujo de autenticación federada mediante **Google OAuth 2.0**
 1. **Estrategia y Guardián Dedicados (`GoogleStrategy` y `GoogleAuthGuard`):**
    - Se encapsuló la configuración y el handshake de OAuth en `GoogleStrategy`, inyectando las credenciales (`GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_CALLBACK_URL`) mediante `ConfigService`.
    - Se configuraron los scopes mínimos necesarios (`email`, `profile`) para no solicitar permisos invasivos al usuario.
-   - `GoogleAuthGuard` intercepta los errores del flujo (como la cancelación por parte del usuario) para devolver respuestas controladas en español (`UnauthorizedException`).
+   - `GoogleAuthGuard` valida `state` y captura errores o cancelaciones del usuario en el callback de Google para limpiar las cookies temporales y redirigir de forma controlada a `${FRONTEND_URL}/login?error=google_auth_failed`.
 
 2. **Patrón Find-or-Create en `AuthService`:**
    - Si el correo ya existe en la base de datos: se reutiliza el registro existente. Si el usuario se había registrado previamente pero no había completado la verificación por correo, se actualiza automáticamente a `email_verified = true` (dado que Google ya certificó la propiedad del correo), manteniendo intacta su contraseña local.
@@ -40,9 +40,10 @@ Se implementó el flujo de autenticación federada mediante **Google OAuth 2.0**
 5. **Sanitización Defensiva de Caracteres:**
    - Los campos de texto provenientes de Google son saneados y truncados a un máximo de 50 caracteres (`.slice(0, 50)`), previniendo excepciones de desbordamiento en PostgreSQL.
 
-6. **Entrega de Sesión y Compatibilidad Cross-Domain:**
-   - El endpoint de retorno (`GET /auth/google/callback`) genera el JWT idéntico al login tradicional y establece la cookie HttpOnly `access_token` (`sameSite: 'lax'`, `maxAge: 24h`, con bandera `secure` activa dinámicamente solo en producción).
-   - Adicionalmente, redirige a `${FRONTEND_URL}/auth/google/callback?token=<JWT>` para permitir la sincronización del estado en el cliente independientemente del entorno.
+6. **Entrega de Sesión Segura sin JWT en URL (PKCE + Código de un Solo Uso):**
+   - El inicio del flujo valida `state` mediante cookies `HttpOnly` de corta duración para mitigar Login CSRF y registra el `code_challenge` PKCE del navegador que inició la autenticación.
+   - El endpoint de retorno (`GET /auth/google/callback`) valida `state` en tiempo constante, genera un código opaco de un solo uso (TTL 60 s) atado al `code_challenge` y redirige a `${FRONTEND_URL}/auth/google/callback?code=<CODIGO>`.
+   - El servidor de Next.js canjea dicho código mediante `POST /auth/google/exchange` adjuntando el `code_verifier` de la cookie `HttpOnly` del navegador y recién entonces persiste la cookie `access_token`, evitando que el JWT viaje en URLs o quede registrado en logs.
 
 ## Consecuencias
 

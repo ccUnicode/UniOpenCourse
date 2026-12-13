@@ -11,6 +11,7 @@ import {
   UnauthorizedException,
 } from '@nestjs/common';
 import bcrypt from 'bcrypt';
+import { createHash } from 'crypto';
 import { Prisma } from '../generated/prisma';
 
 describe('AuthService', () => {
@@ -869,6 +870,75 @@ describe('AuthService', () => {
 
       expect(prismaMock.user.create).toHaveBeenCalledTimes(1);
       expect(prismaMock.user.findUnique).toHaveBeenCalledTimes(2);
+    });
+  });
+
+  describe('Google OAuth one-time code exchange', () => {
+    const mockSessionResult = {
+      access_token: 'signed-jwt-token',
+      user: {
+        user_id: 42,
+        email: 'student@uni.edu.pe',
+        username: 'student',
+        name: 'Student',
+        last_name: 'Test',
+        role: 'USER',
+      },
+    };
+
+    const verifier = 'browser-secret-code-verifier-with-at-least-43-characters';
+    const challenge = createHash('sha256').update(verifier).digest('base64url');
+
+    afterEach(() => {
+      jest.restoreAllMocks();
+    });
+
+    it('redeems a valid single-use code when code_verifier matches code_challenge', () => {
+      const code = service.createGoogleAuthCode(mockSessionResult, challenge);
+      expect(code).not.toContain(mockSessionResult.access_token);
+
+      const redeemed = service.exchangeGoogleAuthCode(code, verifier);
+      expect(redeemed).toEqual(mockSessionResult);
+    });
+
+    it('rejects replaying an already redeemed code', () => {
+      const code = service.createGoogleAuthCode(mockSessionResult, challenge);
+      service.exchangeGoogleAuthCode(code, verifier);
+
+      expect(() => service.exchangeGoogleAuthCode(code, verifier)).toThrow(
+        UnauthorizedException,
+      );
+    });
+
+    it('rejects redemption from a different browser verifier and burns the code', () => {
+      const code = service.createGoogleAuthCode(mockSessionResult, challenge);
+      const otherBrowserVerifier =
+        'different-browser-verifier-string-with-valid-length-123';
+
+      expect(() => service.exchangeGoogleAuthCode(code, otherBrowserVerifier)).toThrow(
+        UnauthorizedException,
+      );
+      expect(() => service.exchangeGoogleAuthCode(code, verifier)).toThrow(
+        UnauthorizedException,
+      );
+    });
+
+    it('rejects expired codes past the 60-second TTL', () => {
+      const now = 1_700_000_000_000;
+      jest.spyOn(Date, 'now').mockReturnValue(now);
+
+      const code = service.createGoogleAuthCode(mockSessionResult, challenge);
+
+      jest.spyOn(Date, 'now').mockReturnValue(now + 60_001);
+      expect(() => service.exchangeGoogleAuthCode(code, verifier)).toThrow(
+        UnauthorizedException,
+      );
+    });
+
+    it('rejects creating an auth code with a malformed code_challenge', () => {
+      expect(() => service.createGoogleAuthCode(mockSessionResult, 'too-short')).toThrow(
+        BadRequestException,
+      );
     });
   });
 });

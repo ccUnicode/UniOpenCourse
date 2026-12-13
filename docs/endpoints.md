@@ -1071,18 +1071,22 @@ No requiere autenticación.
 
 Público.
 
-### Parámetros
+### Parámetros de consulta (Query)
 
-No aplica.
+| Parámetro      | Tipo   | Requerido | Descripción                                                              |
+| -------------- | ------ | --------- | ------------------------------------------------------------------------ |
+| code_challenge | string | Sí        | Desafío PKCE (`SHA-256` base64url) ligado al navegador que inicia login. |
+| return_to      | string | No        | Ruta interna opcional a preservar tras completar el inicio de sesión.    |
 
 ### Respuesta 302 (Redirección)
 
-Redirige a la URL de autorización de Google (`https://accounts.google.com/o/oauth2/v2/auth?...`).
+Establece cookies `HttpOnly` temporales (`google_oauth_state`, `google_oauth_challenge`) y redirige a la URL de autorización de Google (`https://accounts.google.com/o/oauth2/v2/auth?...&state=...`).
 
 ### Errores
 
-| Código | Caso                                                         |
-| ------ | ------------------------------------------------------------ |
+| Código | Caso                                                                 |
+| ------ | -------------------------------------------------------------------- |
+| 400    | Error si falta `code_challenge` o su formato PKCE no es válido.      |
 | 500    | Error si las credenciales de Google OAuth no están configuradas en el entorno. |
 
 ---
@@ -1091,7 +1095,7 @@ Redirige a la URL de autorización de Google (`https://accounts.google.com/o/oau
 
 ### Descripción
 
-Endpoint de retorno (*callback*) de Google OAuth. Autentica o registra al usuario en base de datos, establece la cookie HttpOnly `access_token` y redirige al frontend.
+Endpoint de retorno (*callback*) de Google OAuth. Valida el parámetro `state` contra la cookie `HttpOnly` emitida al inicio, autentica o registra al usuario en base de datos y redirige al frontend con un código temporal de un solo uso (sin exponer el JWT en la URL).
 
 ### Autenticación
 
@@ -1103,20 +1107,50 @@ Público.
 
 ### Parámetros de consulta (Query)
 
-| Parámetro | Tipo   | Requerido | Descripción                                                        |
-| --------- | ------ | --------- | ------------------------------------------------------------------ |
-| code      | string | Sí        | Código de autorización temporal de Google para el canje.          |
-| state     | string | No        | Estado opcional para mitigación CSRF.                             |
+| Parámetro | Tipo   | Requerido | Descripción                                                              |
+| --------- | ------ | --------- | ------------------------------------------------------------------------ |
+| code      | string | No        | Código de autorización temporal emitido por Google al aprobar acceso.    |
+| state     | string | No        | Estado CSRF emitido al iniciar el flujo OAuth.                           |
+| error     | string | No        | Código de error OAuth devuelto por Google (p. ej. `access_denied`).      |
 
 ### Respuesta 302 (Redirección)
 
-Establece la cookie `access_token` y redirige a `${FRONTEND_URL}/auth/google/callback?token=<JWT>`.
+- **Éxito:** Limpia las cookies temporales de OAuth y redirige a `${FRONTEND_URL}/auth/google/callback?code=<CODIGO_UN_SOLO_USO>`.
+- **Cancelación o fallo de autenticación/state:** Limpia las cookies temporales de OAuth y redirige a `${FRONTEND_URL}/login?error=google_auth_failed`.
+
+---
+
+## POST /auth/google/exchange
+
+### Descripción
+
+Canjea servidor-a-servidor el código temporal de un solo uso emitido tras el callback de Google, verificando que el `code_verifier` coincida con el `code_challenge` del navegador que inició el login. El código se invalida atómicamente en el primer intento.
+
+### Autenticación
+
+No requiere autenticación previa.
+
+### Roles permitidos
+
+Público (invocado servidor-a-servidor desde el Route Handler del frontend).
+
+### Body (JSON)
+
+| Campo         | Tipo   | Requerido | Descripción                                                      |
+| ------------- | ------ | --------- | ---------------------------------------------------------------- |
+| code          | string | Sí        | Código opaco de un solo uso recibido en el callback.             |
+| code_verifier | string | Sí        | Secreto PKCE original almacenado en la cookie `HttpOnly` del navegador. |
+
+### Respuesta 201
+
+Devuelve `{ access_token, user }` con la misma estructura que `POST /auth/login`.
 
 ### Errores
 
-| Código | Caso                                                                |
-| ------ | ------------------------------------------------------------------- |
-| 401    | Error si el usuario cancela la pantalla de Google o falla el canje del código. |
+| Código | Caso                                                                      |
+| ------ | ------------------------------------------------------------------------- |
+| 400    | Body inválido o parámetros ausentes.                                      |
+| 401    | Código inexistente, expirado, ya utilizado o `code_verifier` no coincide. |
 
 ---
 

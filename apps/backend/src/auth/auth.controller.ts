@@ -15,10 +15,11 @@ import { RegisterDto } from './dto/register.dto';
 import { LoginDto } from './dto/login.dto';
 import { VerifyEmailDto } from './dto/verify-email.dto';
 import { ResendVerificationDto } from './dto/resend-verification.dto';
-import { GoogleAuthGuard } from './guards/google-auth.guard';
+import { GoogleCodeExchangeDto } from './dto/google-code-exchange.dto';
+import { GoogleAuthGuard, type GoogleOAuthRequest } from './guards/google-auth.guard';
 import { GoogleUserPayload } from './strategies/google.strategy';
 import { ConfigService } from '@nestjs/config';
-import type { Request, Response } from 'express';
+import type { Response } from 'express';
 
 @Controller('auth')
 @UsePipes(new ValidationPipe({ whitelist: true }))
@@ -73,30 +74,49 @@ export class AuthController {
 
   /**
    * Google OAuth 2.0 callback handler.
-   * Validates or registers the user, sets the session cookie, and redirects to the frontend.
+   * Redirects the browser to `/login?error=google_auth_failed` when the user cancels
+   * consent or OAuth validation fails; otherwise issues a short-lived, browser-bound
+   * single-use authorization code and redirects to the frontend callback.
    */
   @Get('google/callback')
   @UseGuards(GoogleAuthGuard)
-  async googleAuthCallback(@Req() req: Request, @Res() res: Response) {
-    const googleUser = req.user as GoogleUserPayload;
-    const result = await this.authService.validateGoogleUser(googleUser);
-
+  async googleAuthCallback(@Req() req: GoogleOAuthRequest, @Res() res: Response) {
     const frontendUrl = this.configService.get<string>(
       'FRONTEND_URL',
       'http://localhost:3000',
     );
-    const isProduction = process.env.NODE_ENV === 'production';
+    const loginFailureUrl = new URL(
+      '/login?error=google_auth_failed',
+      frontendUrl,
+    ).toString();
 
-    res.cookie('access_token', result.access_token, {
-      httpOnly: true,
-      secure: isProduction,
-      sameSite: 'lax',
-      path: '/',
-      maxAge: 24 * 60 * 60 * 1000,
-    });
+    const googleUser = req.user as GoogleUserPayload | undefined;
+    if (req.oauthFailed || !googleUser || !req.oauthCodeChallenge) {
+      return res.redirect(loginFailureUrl);
+    }
 
-    return res.redirect(
-      `${frontendUrl}/auth/google/callback?token=${encodeURIComponent(result.access_token)}`,
-    );
+    try {
+      const result = await this.authService.validateGoogleUser(googleUser);
+      const code = this.authService.createGoogleAuthCode(result, req.oauthCodeChallenge);
+
+      const callbackUrl = new URL('/auth/google/callback', frontendUrl);
+      callbackUrl.searchParams.set('code', code);
+      if (req.oauthReturnTo) {
+        callbackUrl.searchParams.set('return_to', req.oauthReturnTo);
+      }
+
+      return res.redirect(callbackUrl.toString());
+    } catch {
+      return res.redirect(loginFailureUrl);
+    }
+  }
+
+  /**
+   * Redeems a single-use Google OAuth authorization code bound to the initiating
+   * browser's PKCE verifier in a server-to-server request.
+   */
+  @Post('google/exchange')
+  exchangeGoogleCode(@Body() dto: GoogleCodeExchangeDto) {
+    return this.authService.exchangeGoogleAuthCode(dto.code, dto.code_verifier);
   }
 }
